@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#080c21">
-<title>DOT CLASH － ドットクラッシュ</title>
+<title>DOT CLASH － 1 PIXEL</title>
 <style>
 *{box-sizing:border-box}
 :root{--icy:#47faff;--pink:#ff5c80;--white:#f4f7ff;--pale:#adbddd;--ink:#080e26;--fit:min(91vw, 1380px, 137dvh);color:var(--white);background:#06091d;font-family:"Yu Gothic UI","Hiragino Kaku Gothic ProN","Meiryo","Noto Sans CJK JP",sans-serif;color-scheme:dark}
@@ -136,6 +136,28 @@ header{margin:0 1cqw 4cqw}
 .pad button{font-size:2.7vw}header{margin-bottom:1cqw}.strip{margin-top:1cqw}.hud{margin-bottom:1cqw}
 }
 @media (max-width:510px){dialog{padding:16px;font-size:13px}.smallBtn{font-size:12px}}
+.field{background:#000;box-shadow:0 0 0 2px #243459,0 0 0 6px #04091b,0 15px 44px #02051799}
+.field:after,.field:before{content:"";display:block;height:2px;position:absolute;left:0;right:0;top:-2px;background:linear-gradient(90deg,#53faff 0 9%,#1a4259 17%,#272d48 45% 55%,#49243a 83%,#ff5677 91% 100%)}
+.field:after{top:auto;bottom:-2px}
+#plane{position:absolute;inset:0}
+#plane canvas{position:absolute;inset:auto;image-rendering:pixelated;pointer-events:none}
+.precision{margin-right:auto;margin-left:1.7cqw;font:700 1.15cqw/1.4 monospace;color:#9cb4d3;letter-spacing:.09em}
+#markers{margin-left:auto}
+#markers[aria-pressed=false] span{color:#abb5d5}
+#markers kbd{font-size:1.04cqw;min-width:1.53cqw;height:1.54cqw}
+#settings{margin-left:.6cqw}
+#subtitle{line-height:1.72;letter-spacing:.025em}
+#subtitle small{color:#b7c7df;font-size:87%}
+#headline{width:87%}
+.skill output{margin-left:auto;font:bold 1.13cqw monospace;color:white;letter-spacing:0}
+.red .skill output{margin-left:0;margin-right:auto}
+.face{font:900 2.05cqw/1 monospace;color:var(--c)}
+#locator{touch-action:none}
+@media(pointer:coarse),(max-width:740px){
+.precision,#markers kbd{display:none}#markers,#settings{margin:0 .6cqw}
+.strip{margin-top:max(12px,2.7cqw)}.face{font-size:2.6cqw}.skill output{font-size:1.8cqw}
+#subtitle{font-size:2.24cqw}
+}
 </style></head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0">
@@ -152,7 +174,7 @@ header{margin:0 1cqw 4cqw}
 <main>
 <header>
  <canvas id="logo" role="img" aria-label="DOT CLASH"></canvas>
- <div class="actions">
+ <div class="precision">1 DOT = 1 PX</div><div class="actions">
   <button id="help"><svg viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14"/></svg>遊び方</button>
   <button id="audio" title="サウンド切替" aria-label="サウンド切替" aria-pressed="true"><svg viewBox="0 0 24 24"><use href="#speaker"/></svg></button>
   <button id="pause" title="一時停止（Esc）" aria-label="一時停止" disabled><svg viewBox="0 0 24 24"><use href="#pausePath"/></svg></button>
@@ -165,7 +187,7 @@ header{margin:0 1cqw 4cqw}
  <div class="side red" id="cpu"></div>
 </section>
 <div class="field">
- <canvas id="game" aria-label="ドット対戦フィールド"></canvas>
+ <div id="plane"><canvas id="game" aria-label="実寸の対戦フィールド"></canvas><canvas id="locator" aria-hidden="true"></canvas></div>
  <div class="splash" id="splash" aria-live="polite">
   <canvas id="headline" role="img"></canvas>
   <div id="subtitle"></div>
@@ -180,6 +202,7 @@ header{margin:0 1cqw 4cqw}
   <div class="keys"><kbd data-key="KeyX">X</kbd>右回転</div>
   <div class="keys"><kbd data-key="Escape">Esc</kbd>一時停止</div>
  </div>
+ <button id="markers" class="setting" title="位置ガイド切替（G）" aria-pressed="true"><kbd>G</kbd>位置ガイド <span>ON</span></button>
  <button id="settings" class="setting" title="モード・CPU難易度"><svg viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z"/></svg><b>CPU</b><span>ふつう</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
 </div>
 <div class="pad">
@@ -189,18 +212,19 @@ header{margin:0 1cqw 4cqw}
 </main>
 <dialog id="guide">
  <div class="titleLine"><h2>遊び方</h2><button class="close" aria-label="閉じる"><svg viewBox="0 0 24 24"><use href="#closeIcon"/></svg></button></div>
- <p>水色の枠が自機、赤い枠がCPUです。<strong>白いひし形がコア</strong>、三角の矢印が正面です。相手のコアを壊せば勝利。上のHPゲージはコアの残り体力です。</p>
+ <p><strong>自機は水色の1ピクセルから始まります。</strong> YOUが自機、CPUが相手です。最初の1点が自機のコアです。敵のコアを壊せば勝利。上部のHPはコアの残り体力です。</p>
+ <p>位置ガイドの三角がコアの位置を指し、名前の横の矢印が正面を示します。<kbd>G</kbd> または「位置ガイド」で目印を消せます。上部の矢印は常に正面を示します。</p>
 
  <h3>移動して体当たり</h3>
- <p><kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> で向きを保ったまま移動します。ぶつけた面によって攻撃力が変わります。<strong>正面は100％、左右は50％、背面は0％</strong>です。</p>
+ <p><kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> で向きを保ったまま移動します。短く押すと1ピクセル、長押しで連続移動。離れている間は速く、近づくとゆっくり動きます。ぶつけた面によって攻撃力が変わります。<strong>正面は100％、左右は50％、背面は0％</strong>です。</p>
  <p>相手が停止中なら一方的に攻撃できます。双方が動いていれば互いに攻撃します。衝突したドットのSTから相手のDFを引いた分だけHPを削ります。0以下なら防がれます。</p>
  <h3>回転で巻き込む</h3>
- <p><kbd>Z</kbd> で左に、<kbd>X</kbd> で右に90°回転します。腕を振る途中で当てると反撃を受けず、先端ほど強くなります。1ドットでも角を当てられます。回転同士は無傷で弾かれます。<strong>SPINが満タン</strong>になると次の回転ができます。</p>
+ <p><kbd>Z</kbd> で左に、<kbd>X</kbd> で右に90°回転します。腕を振る途中で当てると反撃を受けず、先端ほど強くなります。1ドットのときは、回転中に自分からぶつかるか相手が突っ込むと回転攻撃になります。回転同士は無傷で弾かれます。<strong>SPINが満タン</strong>になると次の回転ができます。</p>
  <h3>付け根を切って、一気に吸収</h3>
- <canvas class="helpPic" id="teach" aria-label="緑の付け根を上から破壊すると、4ドットが水色の自機に移る"></canvas><p>図の黄色い枠を上から壊せば、4ドットをまとめて奪えます。HPが0になったドットと、そこから先でコアと上下左右につながらなくなった部分を奪います。コアを壊せば残りも全部吸収します。壊した1個は全回復し、一緒に移る部分は残りHPを引き継ぎます。奪った形は接触した場所にできるだけ近く、向きとつながりを保って結合します。<strong>Lvは所有ドット数</strong>です。</p>
+ <canvas class="helpPic" id="teach" aria-label="緑の付け根を上から破壊すると、4ドットが水色の自機に移る"></canvas><p>この拡大図では、黄色い枠の緑の点を上から壊せば、4ドットをまとめて奪えます。HPが0になったドットと、そこから先でコアと上下左右につながらなくなった部分を奪います。コアを壊せば残りも全部吸収します。壊した1個は全回復し、一緒に移る部分は残りHPを引き継ぎます。奪った形は接触した場所にできるだけ近く、向きとつながりを保って結合します。<strong>Lvは所有ドット数</strong>です。</p>
  <h3>色と形で変わる能力</h3>
- <p>赤は最大HPを示します。緑の値を2で割ると基本ST、青の値を6で割ると基本DFになります（四捨五入）。青が強いほど低速です。隣接が1個の先端はSTが1.5倍、3個以上の部分はDFが1.5〜2倍になります。大きな機体ほど遅く、長い腕ほど回転に時間がかかります。</p>
- <div id="stats"><b>ドットを選んで能力を確認</b><canvas id="inspect"></canvas><div id="readout"></div></div>
+ <p>赤は残りHPです。緑の値を2で割ると基本ST、青の値を6で割ると基本DFになります（四捨五入）。青が強いほど低速です。隣接が1個の先端はSTが1.5倍、3個以上の部分はDFが1.5〜2倍になります。大きな機体ほど遅く、長い腕ほど回転に時間がかかります。</p>
+ <div id="stats"><b>拡大図のドットを選んで能力を確認（◆はコア）</b><canvas id="inspect"></canvas><div id="readout"></div></div>
  <h3>対戦モード</h3>
  <p>連戦では勝つたびに全回復し、形を引き継いで次のCPUに挑戦します。負けたらそのステージ開始時から再挑戦。画面下のCPU設定から、Lv1で相手を選ぶ単発対戦も遊べます。タッチ操作では、十字キーの上で指を滑らせて移動し、Z・Xをタップして回転します。</p>
  <button id="understood" class="start">閉じる</button>
@@ -215,7 +239,7 @@ header{margin:0 1cqw 4cqw}
 </dialog>
 <script>
 'use strict';
-// DOT CLASH • simulation in cell units, clockwise quarter-turns, 120 Hz.
+// DOT CLASH • one integer coordinate per physical pixel, clockwise quarter-turns, 120 Hz.
 const PI=Math.PI, Q=PI/2, dt=1/120, clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 const dirs=[[1,0],[0,1],[-1,0],[0,-1]];
 function rot(x,y,a){let c=Math.cos(a),s=Math.sin(a);return [x*c-y*s,x*s+y*c]}
@@ -246,7 +270,7 @@ const key=(x,y)=>x+','+y;
 function piece(s){let [r,g,b]=s.rgb;return {x:s.x,y:s.y,rgb:s.rgb,max:r,hp:r,st:Math.round(g/2),df:Math.round(b/6),speed:1.13-b*.00115,flash:0,acquire:0}}
 function makeSide(id,shape){
  const a={id,cells:shape.map(piece),x:0,y:0,q:id?2:0,vx:0,vy:0,ix:0,iy:0,
-  turn:null,cd:0,cdMax:1,stun:0,angle:id*PI,flash:0,moving:false,trail:[]};
+  turn:null,cd:0,cdMax:1,stun:0,angle:id*PI,flash:0,moving:false,rx:0,ry:0,hold:0,active:false};
  a.core=a.cells[0]; rebuild(a);return a;
 }
 function snapshot(a){return a.cells.map(c=>({x:c.x,y:c.y,rgb:c.rgb}))}
@@ -275,38 +299,40 @@ function cut(a,hit){
  while(todo.length)for(let c of todo.pop().links)if(c!==hit&&!seen.has(c)){seen.add(c);todo.push(c)}
  return a.cells.filter(c=>!seen.has(c));
 }
+// Each concentric square consists of 8r different pixels. Rotate it by an
+// integer number of steps, so even intermediate poses never lose a pixel.
+function lattice(x,y,q,fraction=0){
+ let [u,v]=gridrot(x,y,q),r=Math.max(Math.abs(x),Math.abs(y));
+ if(!fraction||!r)return [u,v];
+ let n=u===r?v+r:v===r?3*r-u:u===-r?5*r-v:7*r+u;
+ n=(n+8*r+Math.sign(fraction)*Math.round(2*r*Math.abs(fraction)))%(8*r);
+ return n<2*r?[r,n-r]:n<4*r?[3*r-n,r]:n<6*r?[-r,5*r-n]:[n-7*r,-r];
+}
 function updatePos(a){
- let co=Math.cos(a.angle),si=Math.sin(a.angle);
- a.co=co;a.si=si;let h=.5*(Math.abs(co)+Math.abs(si));
- let l=0,t=0,r=0,b=0;
+ let angle=a.angle;
+ a.co=Math.cos(angle);a.si=Math.sin(angle);
+ let l=0,t=0,r=0,b=0,frac=a.turn?(angle-a.turn.from)/Q:0;
  for(let c of a.cells){
-  c.dx=c.x*co-c.y*si;c.dy=c.x*si+c.y*co;c.wx=a.x+c.dx;c.wy=a.y+c.dy;
-  l=Math.min(l,c.dx-h);r=Math.max(r,c.dx+h);t=Math.min(t,c.dy-h);b=Math.max(b,c.dy+h)
+  [c.dx,c.dy]=lattice(c.x,c.y,a.q,frac);
+  c.wx=a.x+c.dx;c.wy=a.y+c.dy;
+  l=Math.min(l,c.dx);r=Math.max(r,c.dx);t=Math.min(t,c.dy);b=Math.max(b,c.dy);
  }
- a.box={l,t,r,b};
+ a.box={l:l-.5,t:t-.5,r:r+.5,b:b+.5};
 }
 function keepIn(a,g){
  let {l,r,t,b}=a.box;
- let x=clamp(a.x,-l,g.w-r),y=clamp(a.y,-t,g.h-b);
+ let x=clamp(Math.round(a.x),-l-.5,g.w-r-.5),y=clamp(Math.round(a.y),-t-.5,g.h-b-.5);
  if(x!==a.x||y!==a.y){a.x=x;a.y=y;updatePos(a)}
 }
-function arenaSize(g,first=false){
- let r=Math.max(g.p.r,g.e.r);
- let target=Math.max(16,Math.ceil(2*r+3));
- g.h=first?target:Math.max(target,g.h);g.w=g.h*(1858/898);
- if(!first){for(let f of [g.p,g.e]){
-  f.x+=(g.w-g.oldW)*.5;f.y+=(g.h-g.oldH)*.5;updatePos(f);keepIn(f,g)
- }}
- g.oldW=g.w;g.oldH=g.h;
+function arenaSize(g){
+ for(let a of [g.p,g.e]){updatePos(a);keepIn(a,g)}
 }
-function duel(i,shape,level,notify=()=>{}){
+function duel(i,shape,level,notify=()=>{},w=960,h=480){
  let p=makeSide(0,shape),e=makeSide(1,opponent(i));
- let g={p,e,i,level,notify,time:0,w:32,h:16,lock:0,over:null,freeze:0,hits:0,stolen:0,best:0,
- ai:{think:0,state:'seek',wait:.43,x:0,y:0,sign:Math.random()<.5?-1:1,delay:0,spin:0,aim:0}};
- arenaSize(g,true);
- p.x=g.w*.19-(p.box.l+p.box.r)*.5;e.x=g.w*.81-(e.box.l+e.box.r)*.5;p.y=g.h/2-(p.box.t+p.box.b)*.5;e.y=g.h/2-(e.box.t+e.box.b)*.5;
- for(let a of [p,e]){updatePos(a);keepIn(a,g)}
- return g;
+ let g={p,e,i,level,notify,time:0,w,h,lock:0,over:null,freeze:0,hits:0,stolen:0,best:0,
+ ai:{think:0,state:'seek',wait:.43,x:0,y:0,sign:Math.random()<.5?-1:1,spin:0,aim:0}};
+ p.x=Math.round(w*.18);e.x=Math.round(w*.82);p.y=e.y=Math.floor(h/2);
+ arenaSize(g);return g;
 }
 function spin(g,a,dir){
  if(!dir||a.turn||a.cd>0||a.stun>0||g.over)return false;
@@ -318,47 +344,43 @@ function finishSpin(a){
  if(a.turn){a.q=(a.q+a.turn.dir+4)%4;a.turn=null}
  a.angle=a.q*Q;updatePos(a);
 }
-function move(g,a,m){
- for(let k of ['cd','stun','flash'])a[k]=Math.max(0,a[k]-dt);
- for(let c of a.cells){c.flash=Math.max(0,c.flash-dt);c.acquire=Math.max(0,c.acquire-dt)}
- spin(g,a,m.z);
- if(a.turn){
-  let t=a.turn;t.t+=dt;let u=Math.min(1,t.t/t.duration);
-  a.angle=t.from+t.dir*Q*u;
- }
- let norm=Math.max(1,Math.hypot(m.x,m.y)),s=a.speed*(a.turn?.66:1)*(m.scale??1)/norm;
- if(a.stun>0)s=0;
- let ox=a.x,oy=a.y;
- a.vx=m.x*s;a.vy=m.y*s;
- a.x+=a.vx*dt;a.y+=a.vy*dt;
- updatePos(a);keepIn(a,g);
- a.moving=Math.hypot(a.x-ox,a.y-oy)>.0001&&s>0&&(m.x||m.y)!==0;
- if(a.ix||a.iy){
-  a.x+=a.ix*dt;a.y+=a.iy*dt;a.ix*=.914;a.iy*=.914;
-  if(Math.hypot(a.ix,a.iy)<.02)a.ix=a.iy=0;
-  updatePos(a);keepIn(a,g);
- }
-}
-// Separating-axis test between two rotating unit squares, including the swept corners of a lone core.
-function contact(a,b){
- if(a.x+a.box.r<b.x+b.box.l||b.x+b.box.r<a.x+a.box.l||a.y+a.box.b<b.y+b.box.t||b.y+b.box.b<a.y+a.box.t)return null;
- const cs=Math.cos(a.angle-b.angle),sn=Math.sin(a.angle-b.angle);
- const span=.5*(1+Math.abs(cs)+Math.abs(sn));
- let best=null,score=-Infinity,axes=[[a.co,a.si],[-a.si,a.co],[b.co,b.si],[-b.si,b.co]];
+// The nearest pair controls only travel speed. No hidden hit radius.
+function gap(a,b){
+ let min=Infinity;
  for(let c of a.cells)for(let d of b.cells){
-  const x=d.wx-c.wx,y=d.wy-c.wy;
-  if(Math.abs(x)>1.415||Math.abs(y)>1.415)continue;
-  let depth=10,nx,ny;
-  for(let [u,v] of axes){
-   let dot=x*u+y*v,k=span-Math.abs(dot);
-   if(k<1e-6){depth=-1;break}
-   if(k<depth){depth=k;nx=dot<0?-u:u;ny=dot<0?-v:v}
-  }
-  if(depth<0)continue;
-  let rank=depth-.04*Math.abs(x*ny-y*nx);
-  if(rank>score){best={c,d,nx,ny,depth,x:(c.wx+d.wx)/2,y:(c.wy+d.wy)/2};score=rank}
+  let x=c.wx-d.wx,y=c.wy-d.wy;min=Math.min(min,x*x+y*y)
  }
- return best;
+ return Math.sqrt(min);
+}
+function travel(g,a,m,dist){
+ for(let k of ['cd','stun'])a[k]=Math.max(0,a[k]-dt);
+ spin(g,a,m.z);
+ const fast=Math.max(90,g.w*.29);
+ const cruise=Math.min(fast,12+dist*1.96);
+ const norm=Math.max(1,Math.hypot(m.x,m.y));
+ const s=a.stun>0?0:(a.turn?.65:1)*cruise*(a.speed/7)/norm;
+ let vx=m.x*s,vy=m.y*s;
+ const pressing=!!(m.x||m.y);
+ let fresh=!a.id&&pressing&&(!a.active||m.tap)&&s>0;
+ if(fresh){a.hold=.085;a.rx=a.ry=0}
+ else a.hold=Math.max(0,a.hold-dt);
+ a.active=pressing&&s>0;
+ if(!pressing&&!a.ix&&!a.iy)a.rx=a.ry=0;
+ if(a.hold>0)vx=vy=0;
+ a.rx+=(vx+a.ix)*dt;a.ry+=(vy+a.iy)*dt;
+ let dx=Math.trunc(a.rx),dy=Math.trunc(a.ry);
+ a.rx-=dx;a.ry-=dy;
+ if(fresh){dx+=Math.sign(m.x);dy+=Math.sign(m.y)}
+ a.ix*=.919;a.iy*=.919;
+ if(Math.hypot(a.ix,a.iy)<.2)a.ix=a.iy=0;
+ const {l,r,t,b}=a.box;
+ a.moving=a.active&&!!((m.x<0&&a.x+l>0)||(m.x>0&&a.x+r<g.w-1)||(m.y<0&&a.y+t>0)||(m.y>0&&a.y+b<g.h-1));
+ return {dx,dy};
+}
+function contact(a,b){
+ if(a.x+a.box.r<=b.x+b.box.l||b.x+b.box.r<=a.x+a.box.l||a.y+a.box.b<=b.y+b.box.t||b.y+b.box.b<=a.y+a.box.t)return null;
+ for(let c of a.cells)for(let d of b.cells)if(c.wx===d.wx&&c.wy===d.wy)return {c,d,x:c.wx,y:c.wy};
+ return null
 }
 function attack(a,c,nx,ny){
  if(a.turn)return Math.round(c.atk*(1+.035*a.spinPower*c.radius));
@@ -405,23 +427,16 @@ function exchange(g,h,lostP,lostE){
  g.notify("gain",{np:lostE.length,ne:lostP.length,h});
 }
 function separate(g,h){
- let a=g.p,b=g.e;
- if(!a.cells.length||!b.cells.length)return;
- // Resolve edge and corner trapping even after a large absorption.
- for(let i=0;i<12;i++){
-  let k=contact(a,b);if(!k)return;
-  let dx=(k.depth+.008)*k.nx,dy=(k.depth+.008)*k.ny;
-  let xa=a.x,ya=a.y;
-  a.x-=dx*.5;a.y-=dy*.5;updatePos(a);keepIn(a,g);
-  let xb=b.x,yb=b.y;
-  b.x+=dx+(a.x-xa);b.y+=dy+(a.y-ya);updatePos(b);keepIn(b,g);
-  a.x=xa-dx+(b.x-xb);a.y=ya-dy+(b.y-yb);updatePos(a);keepIn(a,g)
- }
- if(!contact(a,b))return;
- const orig=[a.x,a.y,b.x,b.y];
- for(let d=.25;d<g.w;d+=.5)for(let [x,y] of [[h.nx,h.ny],...dirs]){
-  a.x=orig[0]-x*d;a.y=orig[1]-y*d;b.x=orig[2]+x*d;b.y=orig[3]+y*d;
-  updatePos(a);updatePos(b);keepIn(a,g);keepIn(b,g);
+ const a=g.p,b=g.e;
+ if(!a.cells.length||!b.cells.length||!contact(a,b))return;
+ let ax=a.x,ay=a.y,bx=b.x,by=b.y;
+ for(let n=1;n<=a.cells.length+b.cells.length+2;n++)for(let [u,v] of [[h.nx,h.ny],...dirs]){
+  a.x=ax-u*Math.ceil(n/2);a.y=ay-v*Math.ceil(n/2);
+  updatePos(a);keepIn(a,g);
+  b.x=bx+u*n+(a.x-ax);b.y=by+v*n+(a.y-ay);
+  updatePos(b);keepIn(b,g);
+  a.x=ax-u*n+b.x-bx;a.y=ay-v*n+b.y-by;
+  updatePos(a);keepIn(a,g);
   if(!contact(a,b))return;
  }
 }
@@ -430,7 +445,7 @@ function impact(g,h){
  let clash=!!(p.turn&&e.turn),ps=!!p.turn,es=!!e.turn;
  let pwr=es?0:attack(p,c,nx,ny),epwr=ps?0:attack(e,d,-nx,-ny);
  const dp=Math.max(0,epwr-c.def),de=Math.max(0,pwr-d.def);
- let vx=d.wx-c.wx,vy=d.wy-c.wy,len=Math.hypot(vx,vy)||1;
+ let vx=nx,vy=ny,len=Math.hypot(nx,ny)||1;
  if(!ps&&!es){vx=nx;vy=ny}else {vx/=len;vy/=len}
  let lostP=[],lostE=[];
  if(dp){c.hp-=dp;c.flash=p.flash=.16;if(c.hp<=0)lostP=cut(p,c)}
@@ -447,10 +462,10 @@ function impact(g,h){
   g.notify("end",{result:g.over,h});return;
  }
  separate(g,h);
- const force=clash?31:ps||es?20:14;
+ const force=clash?168:ps||es?112:78;
  for(let a of [p,e]){
   let sign=a===p?-1:1,f=sign*force*(clash?1:(a===p?ps:es)?.46:1);
-  a.ix=vx*f;a.iy=vy*f;
+  a.ix=vx*f;a.iy=vy*f;a.rx=a.ry=0;
   a.stun=clash?.22:(a===p?es:ps)?.19:.09;
  }
  g.ai.think=0;g.ai.wait=.15+Math.random()*.13;g.ai.state="reset";
@@ -469,6 +484,7 @@ function bot(g){
    if(val<best){best=val;choice={x,y,c,d,dist}}
   }
   let {x,y,c,d,dist}=choice;
+  if(dist<24)ai.think=Math.min(ai.think,.055);
   let ang=Math.atan2(y,x),dif=Math.atan2(Math.sin(ang-e.angle),Math.cos(ang-e.angle));
   let dx=x/(dist||1),dy=y/(dist||1);
   let aggro=.58+power*.4;
@@ -476,11 +492,11 @@ function bot(g){
   if(ai.state==='warn'&&ai.wait<=0){ai.state='dash';ai.wait=.33+Math.random()*.24}
   else if(ai.state==='dash'&&ai.wait<=0){ai.state='rest';ai.wait=.42-power*.33}
   else if(ai.wait<=0){
-   if(dist<1.8&&e.cd<=0&&Math.random()<.07+power*.53){
+   if(dist<3.4&&e.cd<=0&&Math.random()<.07+power*.53){
     ai.spin=dif>0?1:-1;ai.state='seek'
    }else if(Math.abs(dif)>.84&&e.cd<=0&&dist>1.95&&Math.random()<.36+.6*power){
     ai.spin=dif>0?1:-1;ai.state='seek'
-   }else if(dist<4.6&&dist>1.35&&Math.random()<.45+power*.2){
+   }else if(dist<13&&dist>3&&Math.random()<.45+power*.2){
     ai.state='warn';ai.wait=.47-.26*power;ai.aim=ang;ai.ax=dx;ai.ay=dy
    }else if(Math.random()<(dist<5?.24:.105)){
     ai.state='strafe';ai.wait=.31;ai.sign*=-1
@@ -488,24 +504,55 @@ function bot(g){
   }
   let v=aggro;
   if(['rest','warn','reset'].includes(ai.state)||g.time<.43)v=0;
-  if(ai.state==='dash'){dx=ai.ax;dy=ai.ay;v=1}
+  if(ai.state==='dash'){if(dist>6){dx=ai.ax;dy=ai.ay}v=1}
   if(ai.state==='strafe'){[dx,dy]=[-dy*ai.sign,dx*ai.sign];v=.81}
   ai.x=dx*v;ai.y=dy*v;
  }
  let s=ai.spin;ai.spin=0;
  return {x:ai.x,y:ai.y,z:s};
 }
+// Try one lattice step at a time. Check after each step, including both
+// halves of a crossing, then resolve the contact from the previous pose.
+function advance(g,a,dx,dy,angle=a.angle){
+ let ox=a.x,oy=a.y,oa=a.angle;
+ a.x+=dx;a.y+=dy;a.angle=angle;updatePos(a);keepIn(a,g);
+ let h=contact(g.p,g.e);
+ if(!h)return false;
+ a.x=ox;a.y=oy;a.angle=oa;updatePos(a);
+ const vx=h.d.wx-h.c.wx,vy=h.d.wy-h.c.wy;
+ h.nx=Math.abs(vx)>=Math.abs(vy)?Math.sign(vx):0;
+ h.ny=h.nx?0:Math.sign(vy);
+ if(g.lock>0||!(g.p.moving||g.e.moving||g.p.turn||g.e.turn)){
+  if(a.turn&&oa!==angle){finishSpin(a);keepIn(a,g);separate(g,h)}
+  return false
+ }
+ impact(g,h);return true;
+}
 function step(g,player,cpu){
  if(g.over)return;
- if(g.freeze>0){g.freeze-=dt;return}
+ if(g.freeze>0){g.freeze=Math.max(0,g.freeze-dt);return}
  g.time+=dt;g.lock=Math.max(0,g.lock-dt);
- move(g,g.p,player);move(g,g.e,cpu||bot(g));
- let h=contact(g.p,g.e);
- if(h){
-  if(g.lock<=0&&(g.p.moving||g.e.moving||g.p.turn||g.e.turn))impact(g,h);
-  else separate(g,h);
+ let d=gap(g.p,g.e);
+ let pm=travel(g,g.p,player,d),em=travel(g,g.e,cpu||bot(g),d);
+ let pair=[[g.p,pm],[g.e,em]];
+ if(Math.round(g.time/dt)%2)pair.reverse();
+ for(let [a] of pair){
+  let t=a.turn;if(!t)continue;
+  t.t+=dt;
+  let start=a.angle,end=t.from+t.dir*Q*Math.min(1,t.t/t.duration);
+  let steps=Math.max(1,Math.ceil(2*a.r*Math.abs(end-start)/Q));
+  for(let i=1;i<=steps&&a.turn;i++)if(advance(g,a,0,0,start+(end-start)*i/steps))return;
  }
- for(let a of [g.p,g.e])if(a.turn&&a.turn.t>=a.turn.duration){finishSpin(a);keepIn(a,g)}
+ for(let [a,{dx,dy}] of pair){
+  let n=Math.max(Math.abs(dx),Math.abs(dy)),x=0,y=0;
+  for(let i=1;i<=n;i++){
+   let u=Math.round(dx*i/n),v=Math.round(dy*i/n);
+   if(u!==x&&advance(g,a,u-x,0))return;
+   if(v!==y&&advance(g,a,0,v-y))return;
+   x=u;y=v
+  }
+ }
+ for(let [a] of pair)if(a.turn&&a.turn.t>=a.turn.duration){finishSpin(a);keepIn(a,g)}
 }
 const $=s=>document.getElementById(s),els=s=>Array.from(document.querySelectorAll(s));
 const ice='#43f7ff',rose='#ff5179',gold='#ffdc72',cream='#f5fbff',navy='#07142d';
@@ -652,257 +699,120 @@ function backdrop(){
  }
  rect(c,0,0,w,h,gradient(c,0,0,0,h,'#02042122','#09083011','#08052316','#04071af0'));
 }
-const base=document.createElement('canvas');
-const BW=1920,BH=960,pad=31;
-function arena(){
- const c=initCanvas(base,BW,BH);
- function edge(d,col,l,cut=37){
-  let x=BW-d,y=BH-d;
-  poly(c,[[d+cut,d],[x-cut,d],[x,d+cut],[x,y-cut],[x-cut,y],[d+cut,y],[d,y-cut],[d,d+cut]],col,l)
+// The black playfield has no scaled world transform or sprite layer.
+// Positions in the collision lattice are the backing store coordinates.
+const screenDots=$('game'), overlay=$('locator'), scene=screenDots.getContext('2d',{alpha:false}), markers=overlay.getContext('2d');
+let density=0, guides=true, endTime=0,inspection=[],clock=0;
+let messages=['',''],expire=[0,0];
+function fit(){
+ const r=$('plane').getBoundingClientRect(),d=devicePixelRatio||1;
+ // A composited canvas can first snap to the nearest CSS pixel. Use
+ // dimensions that land on both grids for fractional display scales.
+ let unit=1;
+ while(unit<=16&&Math.abs(d*unit-Math.round(d*unit))>0.00001)unit++;
+ if(unit>16)unit=1;
+ const x=Math.round(Math.ceil(r.left/unit)*unit*d),y=Math.round(Math.ceil(r.top/unit)*unit*d);
+ const w=Math.max(1,Math.round(Math.floor(r.right/unit)*unit*d)-x),h=Math.max(1,Math.round(Math.floor(r.bottom/unit)*unit*d)-y);
+ density=d;
+ for(const el of [screenDots,overlay]){
+  el.style.left=(x/d-r.left)+'px';el.style.top=(y/d-r.top)+'px';
+  el.style.width=w/d+'px';el.style.height=h/d+'px';
+  if(el.width!==w)el.width=w;
+  if(el.height!==h)el.height=h;
  }
- const metal=gradient(c,0,0,0,BH,'#7e91bd','#253663','#465184','#182045','#476398');
- let neon=gradient(c,0,0,BW,0,ice,'#3480dc','#706cba','#b04685',rose);
- edge(5,'#04061b',0);edge(5,'#070921',8);edge(9,metal,5);edge(16,'#182549',9);
- edge(24,neon,4,30);edge(30,'#080f26',0,22);
- c.save();c.clip();
- rect(c,22,22,BW-44,BH-44,gradient(c,0,0,BW,0,'#09223d','#0c142f','#10142f','#14132e','#28132f'));
- roundLight(c,BW*.18,BH*.5,610,'#074f8345');roundLight(c,BW*.82,BH*.5,620,'#8022523b');
- const w=BW-2*pad,h=BH-2*pad;
- for(let i=1;i<32;i++){
-  let x=Math.round(pad+w*i/32);
-  rect(c,x,pad,1,h,i%4===0?'#97b6f61f':'#a4b4ff12')
+ scene.imageSmoothingEnabled=markers.imageSmoothingEnabled=false;
+ if(!game)return;
+ const g=game;
+ if(w!==g.w||h!==g.h){
+  for(let a of [g.p,g.e]){a.x=Math.round(a.x*w/g.w);a.y=Math.round(a.y*h/g.h)}
+  g.w=w;g.h=h;arenaSize(g);separate(g,{nx:1,ny:0});
  }
- for(let j=1;j<16;j++){
-  let y=Math.round(pad+h*j/16);
-  rect(c,pad,y,w,1,j%4===0?'#97b6f61f':'#a4b4ff12');
-  for(let i=1;i<32;i++){
-   let x=Math.round(pad+w*i/32);
-   if((i%4===0)&&(j%4===0)){
-    rect(c,x-7,y-1,16,3,'#98beec34');rect(c,x-1,y-7,3,16,'#98beec34')
-   }else rect(c,x-1,y-1,3,3,'#93b6e723')
-  }
- }
- function ring(x,y,r,col,width,dash=[]){
-  c.beginPath();c.arc(x,y,r,0,2*PI);c.setLineDash(dash);c.lineWidth=width;c.strokeStyle=col;c.stroke();c.setLineDash([])
- }
- ring(960,480,215,'#839bff23',3);ring(960,480,197,'#91adff13',8,[5,15]);ring(960,480,75,'#839bff20',3);
- for(let y=41;y<925;y+=32)if(y<260||y>697)rect(c,958,y,4,16,'#91adff2a');
- for(let j=0;j<2;j++){
-  let col=j?rose:ice;
-  c.save();if(j){c.translate(BW,0);c.scale(-1,1)}
-  ring(pad,480,265,col+'21',4);ring(pad,480,252,col+'12',8);
-  for(let i=0;i<3;i++){
-   let x=75+i*28;
-   poly(c,[[x,444],[x+12,444],[x+35,480],[x+12,516],[x,516],[x+22,480]],col+'30');
-  }
-  for(let t of [1,-1]){
-   c.save();c.translate(0,t>0?0:BH);c.scale(1,t);
-   for(let k=0;k<27;k++)rect(c,68+k*32,30,2,k%4===0?13:6,'#919bd169');
-   for(let k=0;k<14;k++)rect(c,30,70+k*32,k%4===0?13:6,2,col+'50');
-   roundLight(c,39,52,155,col+'22');
-   for(let i=0;i<5;i++){
-    let x=86+i*22;
-    poly(c,[[x,50],[x+13,50],[x+1,66],[x-12,66]],col+'60')
-   }
-   c.restore()
-  }
-  c.restore()
+ draw();
+}
+function direction(a){return ['→','↓','←','↑'][(Math.round(a.angle/Q)+4)%4]}
+function mark(a,other){
+ if(!a.cells.length)return;
+ let d=density,w=game.w,h=game.h,x=a.x,y=a.y;
+ let close=other.cells.length&&Math.abs(x-other.x)<90*d;
+ let top=close?(y===other.y?!a.id:y<other.y):true;
+ let side=Math.ceil(a.r+9*d),space=Math.ceil(28*d)+side;
+ if(y<space)top=false;
+ else if(y>h-space)top=true;
+ let sign=top?-1:1;
+ const color=colorOf(a),c=markers;
+ let ty=y+side*sign;
+ let tx=clamp(x,Math.ceil(d*29),w-Math.ceil(d*29));
+ if(close&&Math.abs(other.y-y)<2*space&&(Math.min(y,other.y)<space||Math.max(y,other.y)>h-space))
+  ty+=a.id?Math.ceil(23*d)*sign:0;
+ const idle=mode==='ready';
+ c.save();c.translate(x+.5,ty+.5);c.scale(d,d*sign);
+ c.globalAlpha=idle?1:.72;
+ poly(c,[[0,0],[-3.7,5],[3.7,5]],color);
+ if(idle){
+  c.globalAlpha=.52;
+  rect(c,-.55,7,1.1,11,color)
  }
  c.restore();
- for(let i=0;i<2;i++)for(let j=0;j<2;j++){
-  c.save();if(i){c.translate(BW,0);c.scale(-1,1)}if(j){c.translate(0,BH);c.scale(1,-1)}
-  const col=i?rose:ice;
-  poly(c,[[5,117],[5,43],[43,5],[245,5],[221,24],[54,24],[24,54],[24,99]],'#334273');
-  poly(c,[[10,94],[10,45],[45,10],[207,10],[196,19],[49,19],[19,49],[19,85]],col);
-  rect(c,51,11,85,3,'#fff');rect(c,8,155,15,150,'#0b1334');rect(c,11,158,8,144,col);
-  rect(c,12,158,3,144,'#ffffffb0');rect(c,6,375,13,105,'#263766');
-  for(let k=0;k<5;k++)rect(c,8,385+k*20,9,8,col+'88');
-  for(let k=0;k<4;k++)rect(c,520+k*29,11,22,6,col+'bb');
-  for(let k=0;k<7;k++){
-   let x=765+k*18;
-   poly(c,[[x,9],[x+10,9],[x+18,18],[x+8,18]],'#65719c')
-  }
-  c.restore()
- }
-}
-const scene=initCanvas($('game'),BW,BH);
-let particles=[],texts=[],motion=[],shock=[],rumble=0,clock=0,endTime=0,inspection=[];
-function tile(c,x,y,w,obj,team,core,t=0){
- c.save();c.translate(x,y);c.scale(w/32,w/32);
- const col=team?rose:ice,base='rgb('+obj.rgb.join(',')+')';
- rect(c,-16,-16,32,32,'#050a1d');
- rect(c,-15,-15,30,30,col);
- rect(c,-13,-13,26,26,team?'#601336':'#065077');
- rect(c,-12,-12,24,24,base);
- rect(c,-12,8,24,4,'#06133960');rect(c,8,-12,4,20,'#120b4029');
- rect(c,-12,-12,24,3,'#ffffff91');rect(c,-12,-9,3,15,'#ffffff64');
- if(obj.hp<obj.max)rect(c,-12,-12,24,24,'rgba(4,6,27,'+(.68*(1-obj.hp/obj.max))+')');
- if(core){
-  poly(c,[[0,-11],[11,0],[0,11],[-11,0]],team?'#800e33':'#044576');
-  poly(c,[[0,-7],[7,0],[0,7],[-7,0]],'#ffffff');
- }else if(obj.hp<obj.max){
-  rect(c,-11,5,22,5,'#0a1234');rect(c,-10,6,Math.max(1,20*obj.hp/obj.max),3,obj.hp/obj.max>.36?cream:'#ff5757')
- }
- if(obj.flash>.04||obj.acquire>.05){c.globalAlpha=Math.min(.95,Math.max(obj.flash*5,obj.acquire*2));rect(c,-15,-15,30,30,cream)}
+ let sy=ty+sign*(idle?32:15)*d;
+ c.save();c.fillStyle=color;
+ c.font='bold '+Math.round(d*(idle?14:11))+'px Consolas,monospace';
+ c.textAlign='center';c.textBaseline='middle';c.globalAlpha=idle?1:.86;
+ c.fillText((a.id?'CPU':'YOU')+' '+direction(a),tx,sy);
  c.restore()
 }
-function frontMarker(c,x,y,u,col){
- c.save();c.translate(x,y);c.scale(u,u);
- poly(c,[[.12,-.31],[.52,0],[.12,.31]],'#050923');
- poly(c,[[.17,-.23],[.46,0],[.17,.23]],col);c.restore()
-}
-function drawBody(c,a,g,ux,uy){
- if(!a.cells.length)return;
- let u=Math.min(ux,uy),col=colorOf(a),x=pad+a.x*ux,y=pad+a.y*uy;
- let idle=mode==='ready',pulse=Math.sin(clock*3.5)*.5+.5;
- if(idle){
-  let r=Math.max(1,(a.box.r-a.box.l)*.5+.4)*u,rh=Math.max(1,(a.box.b-a.box.t)*.5+.4)*u;
-  let xc=x+(a.box.r+a.box.l)*.5*u,yc=y+(a.box.b+a.box.t)*.5*u;
-  roundLight(c,x,y,Math.max(150,2*r),col+'26');
-  for(let k=0;k<4;k++){
-   let xx=xc+(k%2?1:-1)*(r+pulse*6),yy=yc+(k<2?-1:1)*(rh+pulse*6);
-   rect(c,xx,yy,(k%2?-1:1)*19,3,col+'81');rect(c,xx,yy,3,(k<2?1:-1)*19,col+'81')
-  }
- }
- c.save();c.translate(x,y);c.rotate(a.angle);
- if(a.turn){
-  const t=a.turn;
-  for(let obj of a.cells){
-   if(obj===a.core)continue;
-   let r=obj.radius*u,angle=Math.atan2(obj.y,obj.x);
-   c.beginPath();c.arc(0,0,r,angle-t.dir*Math.min(1.4,Q*t.t/t.duration),angle,t.dir<0);
-   c.strokeStyle=col+'44';c.lineWidth=u*.86;c.stroke()
-  }
-  c.save();c.rotate(t.dir*clock*3);
-  c.beginPath();c.arc(0,0,.8*u,0,1.5*PI);c.lineWidth=4;c.strokeStyle=cream;c.stroke();c.restore()
- }
- for(let obj of a.cells){
-  let xx=obj.x*u,yy=obj.y*u;
-  rect(c,xx-.536*u,yy-.536*u,1.072*u,1.072*u,col);
- }
- for(let obj of a.cells)tile(c,obj.x*u,obj.y*u,u,obj,a.id,obj===a.core);
- let front=0;
- while(a.cells.some(obj=>obj.x===front+1&&obj.y===0))front++;
- let fx=(front+.5)*u;
- if(a.id&&g.ai.state==='warn'&&mode==='play'){
-  c.save();c.rotate(g.ai.aim-a.angle);
-  for(let n=0;n<4;n++)frontMarker(c,(n*.46+.52)*u,0,u*.87,Math.floor(clock*14)%2?gold:rose);
-  c.restore()
- }else frontMarker(c,fx,0,Math.max(u,31)*(idle?1.22:1),col);
- c.restore();
- if(idle||mode==='play'||mode==='pause'){
-  let text=a.id?'CPU':'YOU',s=idle?5:3;
-  let fx=clamp(idle?x+(a.box.r+a.box.l)*.5*u:x,pad+58,BW-pad-58),ty=y+a.box.t*uy-(idle?78:55)-pulse*(idle?7:1);
-  if(ty<pad+12)ty=y+a.box.b*uy+22;
-  ty=clamp(ty,pad+8,BH-pad-39);
-  if(!idle){
-   let other=a===g.p?g.e:g.p;
-   if(fx+32>=pad+(other.x+other.box.l)*ux&&fx-32<=pad+(other.x+other.box.r)*ux&&ty+25>=pad+(other.y+other.box.t)*uy&&ty-5<=pad+(other.y+other.box.b)*uy)return;
-   rect(c,fx-33,ty-5,66,31,'#03071acc')
-  }
-  pixtext(c,text,Math.round(fx-s*8.5),Math.round(ty),s,col,.12);
-  if(idle&&ty<y){poly(c,[[fx-12,ty+46],[fx+12,ty+46],[fx,ty+57]],col)}
+function draw(){
+ const g=game,w=g.w,h=g.h;
+ scene.fillStyle='#000';scene.fillRect(0,0,w,h);markers.clearRect(0,0,w,h);
+ const flag=guides&&['ready','play','finish'].includes(mode);
+ if(flag){mark(g.p,g.e);mark(g.e,g.p)}
+ for(let a of [g.p,g.e])for(let dot of a.cells){
+  // R follows remaining HP. G and B retain the inherited base values.
+  scene.fillStyle='rgb('+dot.hp+','+dot.rgb[1]+','+dot.rgb[2]+')';
+  scene.fillRect(dot.wx,dot.wy,1,1);
+  if(flag)markers.clearRect(dot.wx-3,dot.wy-3,7,7);
  }
 }
-function floatText(x,y,str,col,size=36,t=.72){texts.push({x,y,str,col,size,t,max:t})}
-function burst(x,y,color,n,power){
- for(let i=0;i<n;i++){
-  let angle=Math.random()*2*PI,v=power*(.2+Math.random()*.8);
-  particles.push({x,y,vx:Math.cos(angle)*v,vy:Math.sin(angle)*v,t:.25+Math.random()*.45,size:4+Math.random()*12,col:i%3?color:cream})
- }
-}
+function note(a,text,ttl=.75){messages[a.id]=text;expire[a.id]=clock+ttl}
 function feedback(type,v){
+ let {p,e}=game;
  if(type==='spin'){beep('spin');return}
- let {h}=v,{x,y}=h;
  if(type==='hit'){
-  let {dp,de,clash,ps,es}=v;
-  rumble=clash?13:dp||de?7:2;
-  shock.push({x,y,t:0,col:clash?gold:ps?ice:es?rose:cream});
-  burst(x,y,clash?gold:de?ice:rose,clash?30:18,7);
-  if(clash)floatText(x,y-1,'CLASH!',gold,53);
-  else if(!dp&&!de)floatText(x,y-.8,'GUARD',cream,34);
+  let {dp,de,clash}=v;
+  if(clash||!dp&&!de)for(let a of [p,e])note(a,clash?'反発':'防御');
   else{
-   if(dp)floatText(x-h.nx,y-.6-h.ny,'−'+dp,rose,40);
-   if(de)floatText(x+h.nx,y-.6+h.ny,'−'+de,ice,40);
+   if(dp)note(p,'−'+dp+' HP');
+   if(de)note(e,'−'+de+' HP')
   }
   beep(clash?'clash':dp||de?'hit':'guard')
  }
  if(type==='gain'){
-  if(v.np)floatText(x-1.1,y+1.22,(v.np>1?'CUT  ':'')+'+'+v.np,ice,48,1.04);
-  if(v.ne)floatText(x+1.1,y+1.22,(v.ne>1?'CUT  ':'')+'+'+v.ne,rose,48,1.04);
-  burst(x,y,v.np?ice:rose,27,8);beep('take');
+  if(v.np)note(p,'+'+v.np+' px',1.1);
+  if(v.ne)note(e,'+'+v.ne+' px',1.1);
+  beep('take')
  }
  if(type==='end'){
-  rumble=17;burst(x,y,v.result==='win'?ice:rose,70,12);endTime=0;mode='finish';setPause();clearKeys();beep(v.result);
+  endTime=0;mode='finish';setPause();clearKeys();beep(v.result)
  }
 }
 function visualStep(t){
- rumble*=Math.pow(.006,t);
- for(let p of particles){p.x+=p.vx*t;p.y+=p.vy*t;p.vx*=.98;p.vy*=.98;p.t-=t}
- particles=particles.filter(p=>p.t>0);
- for(let e of shock)e.t+=t;
- shock=shock.filter(e=>e.t<.29);
- for(let e of texts)e.t-=t;
- texts=texts.filter(e=>e.t>0);
- for(let e of motion)e.t-=t;
- motion=motion.filter(e=>e.t>0);
- if(mode==='play')for(let a of [game.p,game.e]){
-  if(a.moving||a.turn)motion.push({x:a.x,y:a.y,t:.16,col:colorOf(a)})
- }
  if(mode==='finish'){
-  for(let a of [game.p,game.e])for(let c of a.cells){c.flash=Math.max(0,c.flash-t);c.acquire=Math.max(0,c.acquire-t)}
-  endTime+=t;if(endTime>1.07)showResult()
+  endTime+=t;
+  if(endTime>1.05){messages=['',''];expire=[0,0];showResult()}
  }
 }
-function draw(){
- let g=game,c=scene;
- c.clearRect(0,0,BW,BH);c.drawImage(base,0,0);
- c.save();c.beginPath();c.rect(pad-4,pad-4,BW-pad*2+8,BH-pad*2+8);c.clip();
- let ux=(BW-2*pad)/g.w,uy=(BH-2*pad)/g.h,u=Math.min(ux,uy);
- for(let i=0;i<76;i++){
-  let x=(i*347.12+Math.sin(clock+i)*6)%(BW-80)+40,y=((i*541.21+clock*(6+i%16))%(BH-84))+42;
-  let s=2+(i%4);rect(c,x,y,s,s,(i%2?ice:rose)+'41')
- }
- if(rumble>1&&mode!=='pause')c.translate((Math.random()-.5)*rumble,(Math.random()-.5)*rumble);
- for(let m of motion){
-  c.globalAlpha=.26*m.t/.16;let w=u*(m.t/.16);
-  rect(c,pad+m.x*ux-w/2,pad+m.y*uy-w/2,w,w,m.col)
- }
- c.globalAlpha=1;
- for(let a of [g.p,g.e])drawBody(c,a,g,ux,uy);
- for(let p of particles){
-  c.globalAlpha=Math.min(1,p.t*4);
-  rect(c,pad+p.x*ux,pad+p.y*uy,p.size,p.size,p.col)
- }
- for(let e of shock){
-  c.globalAlpha=1-e.t/.29;c.beginPath();c.arc(pad+e.x*ux,pad+e.y*uy,u*(.4+e.t*6),0,2*PI);c.lineWidth=7;c.strokeStyle=e.col;c.stroke()
- }
- c.globalAlpha=1;
- for(let t of texts){
-  c.font='bold '+t.size+'px Consolas,monospace';c.lineWidth=9;c.lineJoin='round';c.textAlign='center';
-  c.globalAlpha=Math.min(1,t.t*3);let off=c.measureText(t.str).width/2+31;
-  let x=clamp(pad+t.x*ux,off,BW-off),y=clamp(pad+t.y*uy-88*(t.max-t.t),pad+t.size,BH-pad-10);
-  c.strokeStyle='#080d23';c.strokeText(t.str,x,y);c.fillStyle=t.col;c.fillText(t.str,x,y);
- }
- c.restore();
- if(['pause','result'].includes(mode)){
-  rect(c,32,32,BW-64,BH-64,mode==='result'?'#080e24':'#040820bc')
- }
- if(mode==='result'&&game.over==='win'){
-  showGrowth(c,starting,317,'BEFORE');showGrowth(c,game.p,1603,'AFTER')
- }
+function guideToggle(){
+ guides=!guides;
+ $('markers').setAttribute('aria-pressed',String(guides));
+ $('markers').querySelector('span').textContent=guides?'ON':'OFF';
+ draw()
 }
-function showGrowth(c,a,mid,msg){
- const {l,r,t,b}=a.box;
- const u=Math.min(76,343/(r-l),430/(b-t));
- let sw=(msg.length*6-1)*5;
- pixtext(c,msg,mid-sw/2,402-(b-t)*u/2,5,msg==='BEFORE'?'#95abcd':ice,.12);
- roundLight(c,mid,480,240,'#1aebff22');
- for(let obj of a.cells){
-  let x=mid+(obj.dx-(l+r)/2)*u,y=480+(obj.dy-(t+b)/2)*u;
-  tile(c,x,y,u,obj,0,obj===a.core)
- }
+$('markers').onclick=guideToggle;
+// Only the paused instruction sheet contains enlarged diagrams.
+function tile(c,x,y,w,obj,team,core){
+ rect(c,x-w/2+1,y-w/2+1,w-2,w-2,'rgb('+obj.hp+','+obj.rgb[1]+','+obj.rgb[2]+')');
+ if(core)poly(c,[[x,y-w*.26],[x+w*.26,y],[x,y+w*.26],[x-w*.26,y]],'#0b1833')
 }
+function frontMarker(c,x,y,u,col){poly(c,[[x+u*.1,y-u*.21],[x+u*.4,y],[x+u*.1,y+u*.21]],col)}
 function teach(){
  const c=initCanvas($('teach'),1000,235),w=42,shape=opponent(0),player=piece(initialShape()[0]);
  tile(c,270,32,w,player,0,true);
@@ -937,7 +847,7 @@ function inspectCell(pick){
  for(let {x,y,cell,w,a} of inspection)if(cell===selected){
   c.strokeStyle=gold;c.lineWidth=4;c.strokeRect(x-w/2,y-w/2,w,w);
   $('readout').innerHTML=(a.id?'CPU':'YOU')+'　'+(cell===a.core?'コア':(a.vulnerable.has(cell)?'切断で '+a.vulnerable.get(cell)+' ドット':'外装'))+
-  '　　接続 '+cell.links.length+' 個<br>HP '+cell.hp+' / '+cell.max+'　ST '+cell.atk+'　DF '+cell.def+'　機体速度 '+a.speed.toFixed(1)+' マス/秒';
+  '　　接続 '+cell.links.length+' 個<br>HP '+cell.hp+' / '+cell.max+'　ST '+cell.atk+'　DF '+cell.def+'　RGB ('+cell.hp+', '+cell.rgb[1]+', '+cell.rgb[2]+')';
  }
  if(!selected)$('readout').textContent='両者のコアが破壊されました。'
 }
@@ -978,20 +888,22 @@ function soundtrack(){
  let seq=[12,19,24,27,19,24,31,24,12,19,24,27,31,27,24,19];
  if(n%4!==1)tone(hz(root+seq[n]+(i>=32&&seq[n]===27?1:0)),0,.14,'square',.022)
 }
-let game,starting,mode='ready',campaign=true,stage=0,level=1,saved=initialShape(),draft={},hadPlay=false,stoppedByWindow=false;
-let zpress=0,keys=new Set(),touchKeys=new Map(),directionTouch=null,last=0,accum=0;
+let game,mode='ready',campaign=true,stage=0,level=1,saved=initialShape(),draft={},hadPlay=false,stoppedByWindow=false;
+let tapX=0,tapY=0,zpress=0,keys=new Set(),touchKeys=new Map(),directionTouch=null,last=0,accum=0;
 const difficulty=['やさしい','ふつう','つよい'];
 const huds=[];
 for(let f of [$('player'),$('cpu')]){
- f.innerHTML='<div class="avatar"><canvas></canvas></div><div class="vitals"><div class="topLine"><div class="name"><canvas></canvas><b>Lv.<span></span></b></div><div class="nums"><em>HP</em><div><b></b><span></span></div></div></div><div class="track"><div class="fill"></div></div><div class="skill">SPIN<i><u></u></i><strong>READY</strong></div></div>';
+ f.innerHTML='<div class="avatar"><canvas></canvas></div><div class="vitals"><div class="topLine"><div class="name"><canvas></canvas><b>Lv.<span></span></b><span class="face"></span></div><div class="nums"><em>HP</em><div><b></b><span></span></div></div></div><div class="track"><div class="fill"></div></div><div class="skill">SPIN<i><u></u></i><strong>READY</strong><output></output></div></div>';
  let enemy=f.id==='cpu',get=s=>f.querySelector(s);
  portrait(get('.avatar canvas'),enemy);label(get('.name canvas'),enemy?'CPU':'YOU',enemy?rose:ice);
- huds.push({level:get('.name b span'),hp:get('.nums b'),max:get('.nums span'),fill:get('.fill'),spin:get('.skill u'),ready:get('.skill strong')})
+ huds.push({face:get('.face'),message:get('output'),level:get('.name b span'),hp:get('.nums b'),max:get('.nums span'),fill:get('.fill'),spin:get('.skill u'),ready:get('.skill strong')})
 }
 function setText(e,v){if(e.textContent!==String(v))e.textContent=v}
 function hud(){
  for(let a of [game.p,game.e]){
   let t=huds[a.id],hp=a.cells.length?Math.max(0,a.core.hp):0,max=a.core.max;
+  setText(t.face,a.cells.length?direction(a):'');
+  setText(t.message,expire[a.id]>clock?messages[a.id]:'');
   setText(t.level,a.cells.length);setText(t.hp,hp);setText(t.max,' / '+max);t.fill.style.width=100*hp/max+'%';
   t.spin.style.width=(100-100*a.cd/a.cdMax)+'%';
   setText(t.ready,a.cd>0?a.cd.toFixed(1)+'s':'READY');
@@ -1009,12 +921,12 @@ function show(text,instructions,button,sub='',col=cream){
  $('splash').hidden=false;setPause()
 }
 function prepare(){
- game=duel(stage,saved,level,feedback);starting=makeSide(0,saved);mode='ready';clearKeys();rumble=0;particles=[];texts=[];motion=[];shock=[];
+ game=duel(stage,saved,level,feedback,screenDots.width,screenDots.height);mode='ready';clearKeys();messages=['',''];expire=[0,0];
  label($('stitle'),campaign?'STAGE':'DUEL','#bfcff6',0);
  label($('stnum'),campaign?String(1+stage).padStart(2,'0'):'VS',cream);
  $('progress').innerHTML=campaign?stages.map((s,i)=>'<i class="'+(i===stage?'live':i<stage?'done':'')+'"></i>').join(''):'';
  $('settings').querySelector('span').textContent=difficulty[level];
- show('READY','敵のコアを壊して、ドットを奪え！','バトル開始');
+ show(saved.length===1?'1 PIXEL':'READY',saved.length===1?'<strong>水色の1点</strong>があなたです。<br><small>移動して敵に体当たりしよう。</small>':'自機は <strong>'+saved.length+' ピクセル</strong>。敵のコアを狙おう。','バトル開始');
  hud();draw()
 }
 function play(){
@@ -1111,7 +1023,12 @@ for(let [dir,angle] of [['Up',0],['Left',270],['Right',90],['Down',180]]){
 const buttons=els('[data-key]');
 function down(key){return keys.has(key)||[...touchKeys.values()].some(s=>s.includes(key))}
 function illuminate(){for(let b of buttons)b.classList.toggle('active',down(b.dataset.key))}
-function clearKeys(){keys.clear();touchKeys.clear();directionTouch=null;zpress=0;illuminate()}
+function rememberStep(k){
+ if(mode!=='play')return;
+ if(k==='ArrowLeft')tapX=-1;if(k==='ArrowRight')tapX=1;
+ if(k==='ArrowUp')tapY=-1;if(k==='ArrowDown')tapY=1;
+}
+function clearKeys(){tapX=tapY=0;keys.clear();touchKeys.clear();directionTouch=null;zpress=0;illuminate()}
 function queueSpin(key){
  if(mode==='play'&&(key==='KeyZ'||key==='KeyX')&&game.p.cd<=0&&!game.p.turn)zpress=key==='KeyZ'?-1:1
 }
@@ -1120,7 +1037,7 @@ function padDirection(e){
  let bits=[];
  if(Math.abs(dx)>.139)bits.push(dx>0?'ArrowRight':'ArrowLeft');
  if(Math.abs(dy)>.139)bits.push(dy>0?'ArrowDown':'ArrowUp');
- touchKeys.set(e.pointerId,bits);illuminate()
+ if(!touchKeys.has(e.pointerId))bits.forEach(rememberStep);touchKeys.set(e.pointerId,bits);illuminate()
 }
 $('dpad').onpointerdown=e=>{e.preventDefault();directionTouch=e.pointerId;$('dpad').setPointerCapture(e.pointerId);padDirection(e)};
 $('dpad').onpointermove=e=>{if(directionTouch===e.pointerId)padDirection(e)};
@@ -1131,13 +1048,13 @@ for(let event of ['pointerup','pointercancel','lostpointercapture'])window.addEv
 const modal=()=>!!document.querySelector('dialog[open]');
 window.addEventListener('keydown',e=>{
  if(modal()||e.metaKey||e.ctrlKey||e.altKey)return;
- let k=e.code;if(!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown','KeyZ','KeyX','Escape','Enter','NumpadEnter'].includes(k))return;
+ let k=e.code;if(k==='KeyG'){if(!e.repeat)guideToggle();return}if(!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown','KeyZ','KeyX','Escape','Enter','NumpadEnter'].includes(k))return;
  if(k.includes('Enter')&&document.activeElement.matches('button:focus-visible')&&document.activeElement!==$('start'))return;
  e.preventDefault();if(e.repeat)return;
  if(k==='Escape'){togglePause();return}
  if(k.includes('Enter')){proceed();return}
  if(mode!=='play')return;
- keys.add(k);queueSpin(k);illuminate()
+ keys.add(k);rememberStep(k);queueSpin(k);illuminate()
 });
 window.addEventListener('keyup',e=>{if(keys.delete(e.code))illuminate()});
 document.addEventListener('click',e=>{if(!modal()&&e.target.closest('button')&&e.detail>0)e.target.closest('button').blur()});
@@ -1145,6 +1062,7 @@ function suspend(){clearKeys();stoppedByWindow=true;if(mode==='play')togglePause
 window.addEventListener('blur',suspend);document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
 window.addEventListener('resize',backdrop);
 function loop(now){
+ if(density!==devicePixelRatio)fit();
  let t=last?Math.min(.075,(now-last)/1000):0;last=now;
  if(!modal()&&mode!=='pause'&&mode!=='result'){
   clock+=t;
@@ -1152,8 +1070,8 @@ function loop(now){
    accum+=t;
    while(accum>=dt&&mode==='play'){
     let tickEnabled=game.freeze<=0;
-    step(game,{x:Number(down('ArrowRight'))-Number(down('ArrowLeft')),y:Number(down('ArrowDown'))-Number(down('ArrowUp')),z:zpress});
-    if(tickEnabled)zpress=0;accum-=dt
+    step(game,{x:tapX||Number(down('ArrowRight'))-Number(down('ArrowLeft')),y:tapY||Number(down('ArrowDown'))-Number(down('ArrowUp')),z:zpress,tap:!!(tapX||tapY)});
+    if(tickEnabled)tapX=tapY=zpress=0;accum-=dt
    }
    soundtrack()
   }
@@ -1162,5 +1080,6 @@ function loop(now){
  if(mode==='play'||mode==='finish'||mode==='ready'||mode!==lastDrawMode)draw();lastDrawMode=mode;requestAnimationFrame(loop)
 }
 let lastDrawMode='';
-drawLogo();backdrop();arena();prepare();requestAnimationFrame(loop);
+drawLogo();backdrop();fit();prepare();new ResizeObserver(fit).observe($('plane'));
+window.addEventListener('resize',fit);requestAnimationFrame(loop);
 </script></body></html>
