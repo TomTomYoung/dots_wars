@@ -326,8 +326,8 @@ body.galaxy.pureDots #score,body.galaxy.pureDots #clock,body.galaxy.pureDots #la
 </main>
 <dialog id="guide">
  <div class="titleLine"><h2>遊び方</h2><button class="close" aria-label="閉じる"><svg viewBox="0 0 24 24"><use href="#closeIcon"/></svg></button></div>
- <div id="skyRules"><p><strong>あなたは画面中央の1ピクセルです。</strong>最初は右キーを押して、すぐ右の「星の種」にぶつかってみてください。自機が移動すると周囲が流れます。位置ガイドを消しても、自機のコアは中央にあります。</p>
- <p>戦場の星はすべて敵です。小さな光点はLv1の「微星」。待機中に体当たりすれば一方的に攻撃できますが、近くの相手を狙って飛び出すこともあります。倒すと1ドット増えます。</p>
+ <div id="skyRules"><p><strong>あなたは画面中央の1ピクセルです。</strong>最初は右キーを押して、右から近づく「星の種」にぶつかってみてください。自機が移動すると周囲が流れます。位置ガイドを消しても、自機のコアは中央にあります。</p>
+ <p>戦場の星はすべて敵です。小さな光点はLv1の「微星」。それぞれの速さと方向で漂い、近くの相手を追うこともあります。止まっていても向こうからぶつかってくるので、正面を向けて迎え撃つか、回転で巻き込みましょう。</p>
  <p>星も宇宙船も宇宙人も互いに戦い、相手のドットを奪って成長します。敵のコアを破壊すれば残った体も吸収できます。自分のコアが壊れると敗退。最後の1体になると勝利です。</p>
  <p>上部の左が自機、右が一番近い敵の情報です。HPはコアの残り体力です。名前の矢印は正面、距離の横の矢印は敵がいる方向です。上部中央のレーダーでは水色の枠が今見える範囲です。<kbd>M</kbd> または「戦況・地図」で全体を確認できます。</p>
  <p>フィールドは開始時の画面の縦10倍、横10倍で両端がつながります。<kbd>G</kbd> または「位置ガイド」で星雲と目印を隠しても、敵の星は残ります。「テストモード」では1対1の連戦や単発対戦ができます。モードを移ると戦闘は一時停止し、戻って再開できます。</p></div>
@@ -352,7 +352,7 @@ body.galaxy.pureDots #score,body.galaxy.pureDots #clock,body.galaxy.pureDots #la
  <div class="titleLine"><h2>戦況・全体マップ</h2><button class="close" aria-label="閉じる"><svg viewBox="0 0 24 24"><use href="#closeIcon"/></svg></button></div>
  <canvas id="atlas" width="1120" height="560"></canvas>
  <div id="geo"></div><div id="summary"></div>
- <p>中央の水色の枠は今見えている範囲です。薄い青の小さな点が待機中の微星です。上部の小型レーダーでは待機中の微星を省略します。ほかの星は黄・青、宇宙船は赤・紫、宇宙人は緑系の点で表示します。大きな点はLv120以上です。</p>
+ <p>中央の水色の枠は今見えている範囲です。薄い青の小さな点が漂流中の微星です。上部の小型レーダーでは漂流中の微星を省略します。ほかの星は黄・青、宇宙船は赤・紫、宇宙人は緑系の点で表示します。大きな点はLv120以上です。</p>
  <h3>ドット数の多い上位5体</h3><div id="leading"></div>
  <h3>各地の戦闘記録（最新30件）</h3><div id="events"></div>
  <button class="start" id="closeRecords">閉じる</button>
@@ -367,7 +367,7 @@ body.galaxy.pureDots #score,body.galaxy.pureDots #clock,body.galaxy.pureDots #la
 </dialog>
 <script>
 'use strict';
-// DOT CLASH • one integer coordinate per physical pixel, clockwise quarter-turns, 120 Hz duel / 60 Hz space.
+// DOT CLASH • one integer coordinate per physical pixel, clockwise quarter-turns, 120 Hz duel / 40 Hz space.
 const PI=Math.PI, Q=PI/2, dt=1/120, clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 const dirs=[[1,0],[0,1],[-1,0],[0,-1]];
 function rot(x,y,a){let c=Math.cos(a),s=Math.sin(a);return [x*c-y*s,x*s+y*c]}
@@ -684,9 +684,8 @@ function step(g,player,cpu){
  }
  for(let [a] of pair)if(a.turn&&a.turn.t>=a.turn.duration){finishSpin(a);keepIn(a,g)}
 }
-// Each starting view contained 1,150 dim points and 254 brighter stars.
-// Store resting one-pixel enemies by world position. A grid indexes the same
-// objects for drawing and acquisition. No camera-dependent spawning.
+// The torus holds 1,404 drifting stars per starting view. A point belongs
+// to a single body and occupies the same pixel for rendering and collision.
 const starsPerView=1150+254;
 const starColors=[
  [39,76,123],[42,96,151],[55,101,143],[70,87,142],
@@ -694,134 +693,264 @@ const starColors=[
 ];
 const starInk=starColors.map(rgb=>'rgb('+rgb.join(',')+')');
 const survivors=g=>g.units.length+g.stars.size;
+const starMask=(1<<19)-1;
 function starBin(g,x,y){
- return Math.floor(x*g.sx/g.w)+g.sx*Math.floor(y*g.sy/g.h)
+ return g.binX[x]+g.binY[y]
 }
 function visitStars(g,x,y,rx,ry,visit){
  const i0=Math.floor((x-rx)*g.sx/g.w),j0=Math.floor((y-ry)*g.sy/g.h);
  const i1=Math.min(i0+g.sx-1,Math.floor((x+rx)*g.sx/g.w));
  const j1=Math.min(j0+g.sy-1,Math.floor((y+ry)*g.sy/g.h));
  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
-  let bin=g.starGrid[(i%g.sx+g.sx)%g.sx+g.sx*((j%g.sy+g.sy)%g.sy)];
+  const bin=g.starGrid[(i%g.sx+g.sx)%g.sx+g.sx*((j%g.sy+g.sy)%g.sy)];
   if(!bin)continue;
-  for(const s of bin){
-   const dx=short(s.x-x,g.w),dy=short(s.y-y,g.h);
-   if(Math.abs(dx)<=rx&&Math.abs(dy)<=ry)visit(s,dx,dy)
+  for(const p of bin){
+   const dx=short(p.x-x,g.w),dy=short(p.y-y,g.h);
+   if(Math.abs(dx)<=rx&&Math.abs(dy)<=ry)visit(p,dx,dy)
   }
  }
 }
-// A small counting table rejects most empty pixels without a Map lookup.
-// The full coordinate is always checked for hits, including across seams.
-const starMask=(1<<20)-1;
+// Intrusive chains avoid deleting and recreating hundreds of thousands
+// of map entries per second. Always test the full key on a hash collision.
+function starAt(g,k){
+ let p=g.slots[k&starMask];
+ while(p&&p.key!==k)p=p.next;
+ return p
+}
+function linkPixel(g,p){
+ const k=p.key=p.x+p.y*g.w,slot=k&starMask;
+ p.next=g.slots[slot];g.slots[slot]=p
+}
+function unlinkPixel(g,p){
+ const k=p.key&starMask;
+ let head=g.slots[k];
+ if(head===p)g.slots[k]=p.next;
+ else{while(head.next!==p)head=head.next;head.next=p.next}
+ p.next=null
+}
+function enterBin(g,p,bin){
+ const list=g.starGrid[bin]??=[];
+ p.bin=bin;p.at=list.length;list.push(p)
+}
+function leaveBin(g,p){
+ const list=g.starGrid[p.bin],end=list.pop();
+ if(end!==p){list[p.at]=end;end.at=p.at}
+}
 function placeStar(g,s){
- const k=s.x+s.y*g.w;
- g.stars.set(k,s);
- g.starIndex[k&starMask]++;
- (g.starGrid[starBin(g,s.x,s.y)]??=new Set()).add(s)
+ s.live=true;s.owner=s;s.hp=starColors[s.tint][0];s.ink=starInk[s.tint];s.pack=null;
+ s.q??=s.uid%4;s.course=s.q;s.stride??=20;s.k=0;s.turns??=0;s.age=0;
+ linkPixel(g,s);enterBin(g,s,starBin(g,s.x,s.y));
+ g.roster.add(s);
+ g.pulses[(g.frame+(s.delay||s.stride))&63].push(s)
 }
 function removeStar(g,s){
- const k=s.x+s.y*g.w;
- g.stars.delete(k);g.starIndex[k&starMask]--;
- g.starGrid[starBin(g,s.x,s.y)].delete(s)
+ s.live=false;g.roster.delete(s);
+ if(s.pack){
+  for(const p of s.pack){unlinkPixel(g,p);leaveBin(g,p)}
+  g.groups.delete(s)
+ }else{unlinkPixel(g,s);leaveBin(g,s)}
 }
 function seedStars(g,count){
- g.stars=new Map();g.starGrid=[];g.starIndex=new Uint16Array(starMask+1);
+ g.bx=Math.max(1,Math.floor(g.w/92));g.by=Math.max(1,Math.floor(g.h/92));
+ g.driftBins=new Array(g.bx*g.by).fill(null);g.zoneX=Int32Array.from({length:g.w},(_,x)=>Math.floor(x*g.bx/g.w));
+ g.zoneY=Int32Array.from({length:g.h},(_,y)=>Math.floor(y*g.by/g.h)*g.bx);
+ g.roster=new Set();g.groups=new Set();g.starGrid=[];g.slots=new Array(starMask+1).fill(null);
+ g.pulses=Array.from({length:64},()=>[]);
+ g.stars={get size(){return g.roster.size},values:()=>g.roster.values(),
+  get:k=>starAt(g,k),has:k=>!!starAt(g,k)};
  g.sx=Math.max(1,Math.floor(g.w/48));g.sy=Math.max(1,Math.floor(g.h/48));
+ g.binX=Int32Array.from({length:g.w},(_,x)=>Math.floor(x*g.sx/g.w));
+ g.binY=Int32Array.from({length:g.h},(_,y)=>Math.floor(y*g.sy/g.h)*g.sx);
  const blocked=new Set(),p=g.p,first=g.units[1];
  for(let a of g.units)for(let c of a.cells){
   blocked.add(wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w)
  }
  const rnd=g.random;
+ let stride,delay;
  for(let i=0;i<count;i++){
-  // Divide the torus into 10x10 patches centered on the opening view.
   let tile=Math.floor(i/starsPerView),cx=tile%10,cy=Math.floor(tile/10);
   let x,y,k,attempts=0;
   do{
-   // A hidden or extremely narrow window can have too few distinct pixels.
    if(++attempts>64){k=-1;break}
    x=wrap(Math.floor((cx+rnd())*g.viewW)-(g.viewW>>1),g.w);
    y=wrap(Math.floor((cy+rnd())*g.viewH)-(g.viewH>>1),g.h);k=y*g.w+x
-  }while(blocked.has(k)||g.stars.has(k)||
+  }while(blocked.has(k)||starAt(g,k)||
     (x>=p.x-22&&x<=first.x+20&&Math.abs(y-p.y)<15));
   if(k===-1)continue;
   const tint=(i%starsPerView<1150?0:4)+Math.floor(rnd()*4);
-  const s={x,y,uid:i+g.units.length,tint};
-  placeStar(g,s)
+  // Stagger small batches across frames for even work and local memory access.
+  if((i&15)===0){
+   stride=[10,14,17,20][Math.floor(rnd()*4)];
+   delay=1+Math.floor(rnd()*stride)
+  }
+  placeStar(g,{x,y,uid:i+g.units.length,tint,q:Math.floor(rnd()*4),stride,
+   delay,turns:Math.floor(rnd()*3)-1,
+   age:0,owner:null,hp:0,ink:null,pack:null,course:0,k:0,key:0,bin:0,at:0,
+   next:null,live:true,recoil:0,contact:-1})
  }
  g.nextScout=1;
 }
 function nearestStar(g,a,reach){
  let best=null,min=reach*reach;
- visitStars(g,a.x,a.y,reach,reach,(s,x,y)=>{
+ visitStars(g,a.x,a.y,reach,reach,(p,x,y)=>{
   const d=x*x+y*y;
-  if(d<min){best=s;min=d}
+  if(d<min){best=p.owner;min=d}
  });
  return best
 }
+// Materialize the standard battle model only for a target, chase or hit.
+// The leader remains the core. Preserve exact world offsets across seams.
 function starBody(g,s){
- if(g.e?.uid===s.uid)return g.e;
- const q=s.uid%4;
- const a=makeSide(1,[{x:0,y:0,rgb:starColors[s.tint]}],true);
- Object.assign(a,{uid:s.uid,kind:'spark',name:'微星 '+s.uid,color:species.spark[1],pace:species.spark[2],
-  x:s.x,y:s.y,q,angle:q*Q,nextLook:0,think:0,phase:s.uid,hand:q%2?1:-1,until:0,
-  k:0,aim:null,cmd:{x:0,y:0,z:0},hitAt:-1,freeze:0,guard:-1,last:null,edge:[],resting:true});
+ if(g.e?.drifting&&g.e.uid===s.uid)return g.e;
+ const q=s.q,points=s.pack||[s];
+ const shape=points.map(p=>{
+  const [x,y]=gridrot(short(p.x-s.x,g.w),short(p.y-s.y,g.h),-q);
+  return {x,y,rgb:starColors[p.tint]}
+ });
+ const a=makeSide(1,shape,true);
+ for(let i=0;i<points.length;i++){
+  const c=a.cells[i];c.hp=points[i].hp;c.point=points[i]
+ }
+ a.uid=s.uid;a.kind='spark';a.name='微星 '+s.uid;a.color=species.spark[1];a.pace=species.spark[2];
+ a.x=s.x;a.y=s.y;a.q=q;a.angle=q*Q;a.k=s.k;a.drifting=true;a.moving=true;
  setPose(a);return a
 }
-function wakeStar(g,s,target=null){
- // Transfer this exact star once. Subsequent damage and absorption use the
- // same contact pipeline as a ship, even if the attacker is another CPU.
+function wakeStar(g,s,target=null,a=starBody(g,s)){
  removeStar(g,s);
- const a=starBody(g,s);
- a.resting=false;a.alertAt=g.time+5+g.random()*5;
+ Object.assign(a,{nextLook:0,think:0,phase:s.uid,hand:a.q%2?1:-1,until:0,
+  aim:null,cmd:{x:0,y:0,z:0},hitAt:-1,freeze:0,guard:-1,last:null,edge:[],drifting:false});
+ a.alertAt=g.time+5+g.random()*5;
  if(target){
   a.aim=target;a.nextLook=g.time+1.5;
-  const x=short(target.x-a.x,g.w),y=short(target.y-a.y,g.h);
-  a.q=Math.abs(x)>=Math.abs(y)?(x>0?0:2):(y>0?1:3);
-  a.angle=a.q*Q;setPose(a);
+  if(a.cells.length===1){
+   const x=short(target.x-a.x,g.w),y=short(target.y-a.y,g.h);
+   a.q=Math.abs(x)>=Math.abs(y)?(x>0?0:2):(y>0?1:3);
+   a.angle=a.q*Q;setPose(a)
+  }
  }
+ for(const c of a.cells)c.point=null;
  g.units.push(a);
  return a
 }
-function restingHit(g,a){
- if(!g.stars.size)return null;
+function driftHit(g,a){
  for(const c of a.cells){
   const k=wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w;
-  if(!g.starIndex[k&starMask])continue;
-  const s=g.stars.get(k);
-  if(s)return {c,s}
+  const p=starAt(g,k);
+  if(p)return {c,p}
  }
  return null
 }
-// Normal movement resolves the first contact as a battle. A completed turn
-// or weld can place several *other* stars inside the new hull. Push only
-// those stars to the nearest open edge, keeping their IDs and HP.
+function movePixel(g,p,dx,dy){
+ unlinkPixel(g,p);
+ p.x=wrap(p.x+dx,g.w);p.y=wrap(p.y+dy,g.h);
+ linkPixel(g,p);
+ const bin=starBin(g,p.x,p.y);
+ if(bin!==p.bin){leaveBin(g,p);enterBin(g,p,bin)}
+}
+function moveStar(g,s,dx,dy){
+ if(s.pack){for(const p of s.pack)movePixel(g,p,dx,dy)}
+ else movePixel(g,s,dx,dy);
+ if(g.e?.drifting&&g.e.uid===s.uid){g.e.x=s.x;g.e.y=s.y}
+}
+// The impact offset already joins the two touching pixels along a shared
+// edge, so a transfer changes ownership in place. No respawn or teleport.
+function packStar(g,s,a){
+ if(!a.cells.length){s.live=false;g.roster.delete(s);g.groups.delete(s);s.pack=null;return}
+ s.k=a.k;
+ s.pack=a.cells.length>1?a.cells.map(c=>c.point):null;
+ if(s.pack)g.groups.add(s);else g.groups.delete(s);
+ for(const c of a.cells){
+  const p=c.point;p.owner=s;
+  if(p.hp!==c.hp){p.hp=c.hp;p.ink='rgb('+p.hp+','+c.rgb[1]+','+c.rgb[2]+')'}
+ }
+ if(g.e===a){a.last=null;setPose(a)}
+}
+function driftBattle(g,p,t,nx,ny){
+ const s=p.owner,u=t.owner,a=starBody(g,s),b=starBody(g,u);
+ const c=a.cells.find(c=>c.point===p),d=b.cells.find(d=>d.point===t);
+ clashAt(g,a,b,{c,d,nx,ny,driftPair:true});
+ if(a.cells.length&&b.cells.length&&a.cells.includes(d)&&b.cells.includes(c)){
+  // When both tips break, the two pieces may have to attach at new
+  // offsets. Hand their final poses to the full collision solver.
+  wakeStar(g,s,null,a);wakeStar(g,u,null,b);
+  setPose(a);setPose(b);settle(g,a,-nx,-ny);settle(g,b,nx,ny);
+  a.stop=b.stop=true;connectNearby(g,a);connectNearby(g,b);g.leaderChanged=true;
+  return
+ }
+ if(!a.cells.length&&!b.cells.length){removeStar(g,s);removeStar(g,u)}
+ else{packStar(g,s,a);packStar(g,u,b)}
+ // Knockback interrupts drift, without changing which face is forward.
+ const away=nx?(nx>0?0:2):(ny>0?1:3);
+ s.course=(away+2)%4;u.course=away;
+ s.recoil=u.recoil=2;
+ s.contact=u.contact=g.frame
+}
+function driftContact(g,s,p,dx,dy){
+ const x=wrap(p.x+dx,g.w),y=wrap(p.y+dy,g.h);
+ const other=starAt(g,x+y*g.w);
+ if(other&&other.owner!==s){
+  if(other.owner.contact!==g.frame)driftBattle(g,p,other,dx,dy);
+  return true
+ }
+ const bin=g.driftBins[g.zoneX[x]+g.zoneY[y]];
+ if(bin)for(const a of bin){
+  const u=short(x-a.x,g.w),v=short(y-a.y,g.h);
+  if(Math.abs(u)>a.bound||Math.abs(v)>a.bound||!footprint(a).has(v*PACK+u))continue;
+  // Keep the last free position. The usual per-pixel movement pass handles
+  // the impact (including turns, cooldown and simultaneous attack).
+  const b=wakeStar(g,s);b.mx=dx;b.my=dy;
+  connectNearby(g,b);
+  return true
+ }
+ return false
+}
+function driftStars(g){
+ const list=g.pulses[g.frame&63];
+ for(let j=0;j<list.length;j++){
+  const s=list[j];
+  if(!s.live)continue;
+  if(s.contact!==g.frame){
+   let course=s.course;
+   if(s.recoil){if(!--s.recoil)s.course=s.q}
+   else if(s.turns&&++s.age%3===0)course=(course+s.turns+4)%4;
+   const dx=dirs[course][0],dy=dirs[course][1];
+   let hit=false;
+   if(s.pack){
+    for(const p of s.pack)if(driftContact(g,s,p,dx,dy)){hit=true;break}
+   }else hit=driftContact(g,s,s,dx,dy);
+   if(!hit)moveStar(g,s,dx,dy)
+  }
+  if(s.live)g.pulses[(g.frame+s.stride)&63].push(s)
+ }
+ list.length=0
+}
+// A snapped turn can engulf a third star. Push the whole connected body
+// clear of both combatants, preserving damage and attached pixels.
 function displaceStars(g,a){
- if(!g.stars.size)return;
- function vacant(x,y){
-  if(g.stars.has(y*g.w+x))return false;
+ function vacant(p,owner,dx,dy){
+  const x=(p.x+dx+g.w)%g.w,y=(p.y+dy+g.h)%g.h,t=starAt(g,y*g.w+x);
+  if(t&&t.owner!==owner)return false;
   for(const b of g.units){
    if(!b.cells.length)continue;
-   const dx=short(x-b.x,g.w),dy=short(y-b.y,g.h);
-   if(Math.abs(dx)<=b.bound&&Math.abs(dy)<=b.bound&&footprint(b).has(dy*PACK+dx))return false
+   const u=short(x-b.x,g.w),v=short(y-b.y,g.h);
+   if(Math.abs(u)<=b.bound&&Math.abs(v)<=b.bound&&footprint(b).has(v*PACK+u))return false
   }
   return true
  }
  for(const c of a.cells){
-  const k=wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w;
-  if(!g.starIndex[k&starMask])continue;
-  const s=g.stars.get(k);if(!s)continue;
+  const p=starAt(g,wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w);
+  if(!p)continue;
+  const s=p.owner;
   search:for(let d=1;d<=Math.max(g.w,g.h);d++)for(const [u,v] of dirs){
-   const x=(s.x+u*d+g.w)%g.w,y=(s.y+v*d+g.h)%g.h;
-   if(!vacant(x,y))continue;
-   removeStar(g,s);s.x=x;s.y=y;placeStar(g,s);
-   if(g.e?.uid===s.uid){g.e.x=x;g.e.y=y}
-   break search
+   const dx=u*d,dy=v*d;
+   if(s.pack?!s.pack.every(t=>vacant(t,s,dx,dy)):!vacant(s,s,dx,dy))continue;
+   moveStar(g,s,dx,dy);break search
   }
  }
 }
 function stirStars(g){
  if(!g.stars.size)return;
- // Ambush nearby bodies regardless of the camera. Phase the launches to
+ // Chase nearby bodies regardless of the camera. Phase the launches to
  // avoid every star in a swarm leaving its post on the very same tick.
  const n=g.units.length;
  for(let i=0;i<n;i++){
@@ -833,7 +962,7 @@ function stirStars(g){
   if(s)wakeStar(g,s,a)
  }
  if(g.time>=g.nextScout||n<2){
-  // Independent scouts can raid sleeping stars even in empty sectors.
+  // Independent scouts can raid passing stars even in empty sectors.
   g.nextScout=g.time+.35;
   if(g.units.length>600)return;
   const sector={x:Math.floor(g.random()*g.w),y:Math.floor(g.random()*g.h)};
@@ -844,7 +973,7 @@ function stirStars(g){
   if(next){
    const b=wakeStar(g,next,a);
    a.aim=b;a.nextLook=g.time+1.5;
-   a.q=(b.q+2)%4;a.angle=a.q*Q;setPose(a)
+   if(a.cells.length===1){a.q=(b.q+2)%4;a.angle=a.q*Q;setPose(a)}
   }
   if(n<2&&g.stars.size&&g.units.length<2)wakeStar(g,g.stars.values().next().value)
  }
@@ -932,7 +1061,7 @@ function orbitWorld(w,h,emit=()=>{},seed=(Math.random()*4294967296)>>>0,starCoun
   ['ice',1,.157,.18,2],['mote',1,-.277,-.285,0],['mote',1,.22,-.13,0]
  ];
  for(let [kind,size,x,y,q] of near)spawn(kind,size,px+x*w,py+y*h,q);
- g.units[1].still=16;
+ g.units[1].approach=16;
  const mix=['mote','mote','mote','mote','mote','ice','ice','lance','lance','wing','jelly','bug','ray','ray','saucer','sun','ring'];
  // Jittered groups across the whole torus. The central group is reserved for the opening.
  for(let j=0;j<10;j++)for(let i=0;i<10;i++){
@@ -959,7 +1088,7 @@ function orbitWorld(w,h,emit=()=>{},seed=(Math.random()*4294967296)>>>0,starCoun
 }
 // Work in core-relative coordinates. A large ship can coast without re-hashing
 // its hull. Only turns or changes to the body invalidate the local footprint.
-const orbitDt=1/60;
+const orbitDt=1/40;
 function setPose(a){
  updatePos(a);a.mask=null;a.bound=Math.ceil(a.r);
 }
@@ -1044,7 +1173,7 @@ function nearest(g,a,weighted=false){
 }
 function fly(g,a,t){
  let m=a.cmd;m.z=0;
- if(g.time<(a.still||0)){m.x=m.y=0;return m}
+ if(g.time<(a.approach||0)){m.x=-1;m.y=0;return m}
  if(!a.aim?.cells.length||g.time>=a.nextLook){
   a.aim=nearest(g,a,true);a.nextLook=g.time+.65+g.random()*.84;a.think=0
  }
@@ -1080,7 +1209,7 @@ function fly(g,a,t){
  if(close)speed=Math.max(speed,.82);
  let facing=Math.atan2(Math.sin(aim-a.angle),Math.cos(aim-a.angle));
  if(!a.turn&&!a.cd&&!a.stun){
-  if(close&&gap<3&&g.random()<.085)m.z=a.hand;
+  if(close&&gap<3&&g.random()<.12)m.z=a.hand;
   else if(Math.abs(facing)>.8)m.z=Math.sign(facing);
   else if((a.kind==='ring'||a.kind==='sun')&&g.random()<.16)m.z=a.hand;
  }
@@ -1091,7 +1220,7 @@ function fly(g,a,t){
 function neighbors(g){
  const bins=g.buckets;
  for(let list of bins.values())list.length=0;
- let nx=Math.max(1,Math.floor(g.w/92)),ny=Math.max(1,Math.floor(g.h/92));
+ const nx=g.bx,ny=g.by;
  for(let a of g.units){
   a.edge.length=0;a.near=Infinity;a.stop=false;
  }
@@ -1101,7 +1230,7 @@ function neighbors(g){
   let j0=Math.floor((a.y-r)*ny/g.h),j1=Math.min(j0+ny-1,Math.floor((a.y+r)*ny/g.h));
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
    let k=wrap(i,nx)+wrap(j,ny)*nx;
-   let bin=bins.get(k);if(!bin){bin=[];bins.set(k,bin)}
+   let bin=bins.get(k);if(!bin){bin=[];bins.set(k,bin);g.driftBins[k]=bin}
    for(let b of bin){
     let x=short(a.x-b.x,g.w),y=short(a.y-b.y,g.h),d=Math.sqrt(x*x+y*y)-a.bound-b.bound;
     a.near=Math.min(a.near,d);b.near=Math.min(b.near,d);
@@ -1120,6 +1249,7 @@ function prepareMotion(g,a,m){
  const fast=Math.max(124,Math.min(620,g.base*.32));
  let velocity=Math.min(fast,(a.id?33:17)+Math.max(0,a.near)*(a.id?4.2:3.6));
  let speed=velocity*(a.turn?.68:1)*Math.max(a.speed/7,.38);
+ if(g.time<(a.approach||0))speed=4;
  if(a.stun>0)speed=0;
  let press=!!(m.x||m.y),tap=!a.id&&press&&(!a.active||m.tap)&&speed>0;
  if(tap){a.hold=.082;a.rx=a.ry=0}
@@ -1131,7 +1261,7 @@ function prepareMotion(g,a,m){
  a.rx+=(m.x*speed/normal+a.ix)*orbitDt;a.ry+=(m.y*speed/normal+a.iy)*orbitDt;
  a.mx=Math.trunc(a.rx);a.my=Math.trunc(a.ry);a.rx-=a.mx;a.ry-=a.my;
  if(tap){a.mx+=Math.sign(m.x);a.my+=Math.sign(m.y)}
- a.ix*=.845;a.iy*=.845;
+ a.ix*=.77675;a.iy*=.77675;
  if(Math.abs(a.ix)+Math.abs(a.iy)<.17)a.ix=a.iy=0;
 }
 function settle(g,a,nx,ny){
@@ -1150,6 +1280,13 @@ function settle(g,a,nx,ny){
   }
  }
 }
+function connectNearby(g,f){
+ for(let u of g.units){
+  if(u===f||!u.cells.length||f.edge.includes(u))continue;
+  let r=f.bound+u.bound+Math.max(30,g.base*.025);
+  if(Math.abs(short(u.x-f.x,g.w))<r&&Math.abs(short(u.y-f.y,g.h))<r){f.edge.push(u);u.edge.push(f)}
+ }
+}
 function clashAt(g,a,b,h){
  let {c,d,nx,ny}=h;
  let sa=!!a.turn,sb=!!b.turn;
@@ -1165,19 +1302,15 @@ function clashAt(g,a,b,h){
   if(a.id&&b.id)g.cpuGains+=absA+absB;
   if(!a.id)g.stolen+=absA;if(!b.id)g.stolen+=absB;
   g.peak=Math.max(g.peak,g.p.cells.length);
-  g.leaderChanged=true
+  if(!h.driftPair)g.leaderChanged=true
  }
- if(sa||sb||lostA.length||lostB.length||h.woke){
+ if(!h.driftPair&&(sa||sb||lostA.length||lostB.length||h.woke)){
   setPose(a);setPose(b);settle(g,a,-nx,-ny);settle(g,b,nx,ny);
   // Recompute contacts around both altered bodies for subsequent movers.
-  for(let f of [a,b])if(f.cells.length)for(let u of g.units){
-   if(u===f||!u.cells.length||f.edge.includes(u))continue;
-   let r=f.bound+u.bound+Math.max(30,g.base*.025);
-   if(Math.abs(short(u.x-f.x,g.w))<r&&Math.abs(short(u.y-f.y,g.h))<r){f.edge.push(u);u.edge.push(f)}
-  }
+  for(let f of [a,b])if(f.cells.length)connectNearby(g,f)
  }
  let both=sa&&sb;
- for(let f of [a,b]){
+ if(!h.driftPair)for(let f of [a,b]){
   let sign=f===a?-1:1;
   let power=sign*(both?197:(sa||sb)?130:84)*(!both&&(f===a?sa:sb)?.56:1);
   f.ix=nx*power;f.iy=ny*power;f.rx=f.ry=0;
@@ -1201,7 +1334,7 @@ function clashAt(g,a,b,h){
   g.ledger.unshift({time:g.time,winner:victor.name,loser:fallen.name,mutual,amount:absA+absB,lv:victor.cells.length,
     x:fallen.x,y:fallen.y,player:!a.id||!b.id});
   if(g.ledger.length>30)g.ledger.pop();
-  g.dirty=true;
+  if(!h.driftPair)g.dirty=true;
   if((!a.id||!b.id)&&!g.p.cells.length&&!g.watching&&!g.over){g.death=mutual?null:victor;g.rank=g.units.reduce((n,u)=>n+!!u.cells.length,1+g.stars.size)}
  }
 }
@@ -1222,16 +1355,16 @@ function moveOne(g,a,dx,dy,angle=a.angle){
   }
   clashAt(g,a,b,h);return true
  }
- const hit=restingHit(g,a);
+ const hit=driftHit(g,a);
  if(hit){
-  const {c,s}=hit;
+  const {c,p}=hit,s=p.owner;
   a.x=ox;a.y=oy;
   if(angle!==oa){a.angle=oa;setPose(a)}
-  if(!a.moving&&!a.turn)return true;
-  const vx=short(s.x-a.x-c.dx,g.w),vy=short(s.y-a.y-c.dy,g.h);
+  const vx=short(p.x-a.x-c.dx,g.w),vy=short(p.y-a.y-c.dy,g.h);
   const nx=Math.abs(vx)>=Math.abs(vy)?Math.sign(vx):0,ny=nx?0:Math.sign(vy);
   const b=wakeStar(g,s);
-  clashAt(g,a,b,{c,d:b.core,nx,ny,woke:true});return true
+  const d=footprint(b).get(short(p.y-b.y,g.h)*PACK+short(p.x-b.x,g.w));
+  clashAt(g,a,b,{c,d,nx,ny,woke:true});return true
  }
  return false
 }
@@ -1261,6 +1394,7 @@ function orbitStep(g,input){
  stirStars(g);
  neighbors(g);
  for(let a of g.units)prepareMotion(g,a,a.id?fly(g,a):input);
+ driftStars(g);
  for(let i=0,n=g.units.length;i<n;i++)advanceUnit(g,g.units[(i+g.frame)%n]);
  if(g.dirty){
   g.units=g.units.filter(u=>u.cells.length);g.dirty=false;
@@ -1278,7 +1412,7 @@ function orbitStep(g,input){
   g.over=g.p.cells.length?'win':g.watching?'watched':survivors(g)?'lose':'draw';
   g.notify('end',{result:g.over});return;
  }
- if(!g.e?.cells.length||g.e===g.focus||g.frame%6===0)g.e=nearest(g,g.focus);
+ if(!g.e?.cells.length||g.e===g.focus||g.frame%4===0)g.e=nearest(g,g.focus);
 }
 
 // Browser interface
@@ -1636,7 +1770,7 @@ function onScreen(g,a,cam=g.focus){
  return {x,y}
 }
 function compass(x,y){return ['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(y,x)/(PI/4))+8)%8]}
-function tag(g,a,x,y,boxes,important){
+function tag(g,a,x,y,boxes,important,visible){
  const c=markers,d=density,w=g.viewW,h=g.viewH,player=a===g.focus;
  let col=a.color;
  let near=player||a===g.e;
@@ -1660,7 +1794,9 @@ function tag(g,a,x,y,boxes,important){
  let width=c.measureText(name).width+9*d,tx=clamp(mode==="ready"&&a.uid===1&&w/d<560?x+38*d:x,width/2+2,w-width/2-2),y0=ty+sy*(height*.56+5*d);
  let bx={l:tx-width/2,r:tx+width/2,t:y0-height/2,b:y0+height/2};
  if(near||important){
-  if(bx.t>1&&bx.b<h&&(!boxes.some(b=>b.l<bx.r&&b.r>bx.l&&b.t<bx.b&&b.b>bx.t)||player)){
+  const crowded=visible.some(o=>o.a!==a&&o.x-o.a.bound-2<bx.r&&o.x+o.a.bound+3>bx.l&&
+   o.y-o.a.bound-2<bx.b&&o.y+o.a.bound+3>bx.t);
+  if(!crowded&&bx.t>1&&bx.b<h&&(!boxes.some(b=>b.l<bx.r&&b.r>bx.l&&b.t<bx.b&&b.b>bx.t)||player)){
    c.globalAlpha=near?1:.87;rect(c,bx.l,bx.t,width,height,'#030619b8');
    c.fillStyle=col;c.fillText(name,tx,y0);boxes.push(bx);
    c.globalAlpha=near?.96:.65;
@@ -1684,14 +1820,14 @@ function renderOrbit(g){
  let c=scene,w=g.viewW,h=g.viewH,cam=g.focus,d=density;
  markers.clearRect(0,0,w,h);
  if(guides)skyField(c,g,cam);else rect(c,0,0,w,h,'#000');
- // Resting enemies are drawn from the collision grid. The nebula alone
+ // Drifting enemies are drawn from the collision grid. The nebula alone
  // scrolls at a different speed. Stars stay in world space with guides off.
  const mx=w>>1,my=h>>1;
  visitStars(g,cam.x,cam.y,Math.ceil(w/2),Math.ceil(h/2),(s,dx,dy)=>{
-  c.fillStyle=starInk[s.tint];c.fillRect(mx+dx,my+dy,1,1)
+  c.fillStyle=s.ink;c.fillRect(mx+dx,my+dy,1,1)
  });
  const visible=[],labels=[];
- if(g.e?.resting){
+ if(g.e?.drifting){
   const {x,y}=onScreen(g,g.e,cam);
   if(x>=0&&y>=0&&x<w&&y<h)visible.push({a:g.e,x,y,weight:-1})
  }
@@ -1708,8 +1844,11 @@ function renderOrbit(g){
   for(let {a,x,y,weight} of visible){
    let offTitle=!idle||Math.abs(x-w/2)>w*.235;
    if(idle&&weight>0&&!offTitle)continue;
-   if(a.kind==='spark'&&a.cells.length===1&&weight>0&&a.hitAt<g.time-.28)continue;
-   tag(g,a,x,y,labels,labels.length<maxLabels&&weight>0);
+   // Reserve labels for targets and larger bodies. Check hulls before
+   // placing text, so passing stars cannot slice a nameplate in half.
+   if(a.kind!=='spark'||a.cells.length>1||weight<=0){
+    tag(g,a,x,y,labels,labels.length<maxLabels&&weight>0,visible)
+   }
    if(g.time-a.hitAt<.28&&a.hitAt>=0){
     const t=(g.time-a.hitAt)/.28;
     markers.save();markers.globalAlpha=.72*(1-t);markers.strokeStyle=a.color;
@@ -1741,12 +1880,13 @@ function plotRadar(el,g,large=false){
  }
  let cam=g.focus,scale=large?2.6:1;
  if(large){
-  // The small radar stays legible by showing moving threats. On the full
-  // map every resting star is also present, as a dim one-pixel blue dot.
+  // The small radar stays legible by showing active combatants. On the full
+  // map every drifting star is also present, as a dim one-pixel blue dot.
   c.fillStyle='#2e4e72';
   for(let s of g.stars.values()){
    const x=(.5+short(s.x-cam.x,g.w)/g.w)*w,y=(.5+short(s.y-cam.y,g.h)/g.h)*h;
-   c.fillRect(Math.floor(x)%w,Math.floor(y)%h,1,1)
+   const size=s.pack?.length>=120?8:s.pack?.length>10?5:1;
+   c.fillRect(Math.floor(x)%w,Math.floor(y)%h,size,size)
   }
  }
  for(let a of g.units)if(a!==cam){
@@ -1988,10 +2128,16 @@ function logLine(e){
 function renderRecords(){
  const g=game;
  plotRadar($('atlas'),g,true);
- $('geo').textContent=g.w.toLocaleString()+' × '+g.h.toLocaleString()+' px　／　残り '+survivors(g).toLocaleString()+' 体（待機中の微星 '+g.stars.size.toLocaleString()+' 体）';
+ $('geo').textContent=g.w.toLocaleString()+' × '+g.h.toLocaleString()+' px　／　残り '+survivors(g).toLocaleString()+' 体（漂流中の微星 '+g.stars.size.toLocaleString()+' 体）';
  $('summary').textContent='敵同士の撃破 '+g.cpuKills+'　　自分の撃破 '+g.kills+'　　経過 '+stamp(g.time);
  $('leading').replaceChildren();
- for(let a of [...g.units].sort((a,b)=>b.cells.length-a.cells.length).slice(0,5)){
+ const ranked=g.units.slice();
+ for(const s of g.groups)ranked.push({name:'微星 '+s.uid,color:species.spark[1],cells:s.pack,k:s.k,x:s.x,y:s.y});
+ if(ranked.length<5)for(const s of g.roster){
+  if(!s.pack)ranked.push(starBody(g,s));
+  if(ranked.length>=5)break
+ }
+ for(let a of ranked.sort((a,b)=>b.cells.length-a.cells.length).slice(0,5)){
   let line=document.createElement('div'),name=document.createElement('b'),lv=document.createElement('span');
   name.textContent=a.name;name.style.color=a.color;
   lv.textContent='Lv.'+a.cells.length+'　'+a.k+' 撃破　'+compass(short(a.x-g.focus.x,g.w),short(a.y-g.focus.y,g.h));
@@ -2011,7 +2157,7 @@ function skyHud(){
  if(!b||b===a||!b.cells.length)b=g.units.find(o=>o!==a)||null;
  const t=huds[0],u=huds[1];
  setText($('remaining'),survivors(g).toLocaleString());setText($('myKO'),g.kills);setText($('elapsed'),stamp(g.time));
- setText($('trackLabel'),g.over==='lose'&&g.death?'撃破した相手':b?.resting?'待機中':'最も近い敵');
+ setText($('trackLabel'),g.over==='lose'&&g.death?'撃破した相手':b?.drifting?'漂流中':'最も近い敵');
  if(b&&a){
   if(b!==lastTarget){messages[1]='';lastTarget=b}
   $('targetName').style.color=b.color;
@@ -2027,8 +2173,8 @@ function skyHud(){
   setText(v.level,side?.cells.length||0);setText(v.hp,hp);setText(v.max,' / '+max);
   let pct=max?100*hp/max:0;
   v.fill.style.width=pct+'%';
-  v.spin.style.width=(side?100-100*side.cd/side.cdMax:0)+'%';
-  setText(v.ready,!side?'':side.resting?'—':side.cd>0?side.cd.toFixed(1)+'s':'READY');
+  v.spin.style.width=(side&&!side.drifting?100-100*side.cd/side.cdMax:0)+'%';
+  setText(v.ready,!side?'':side.drifting?'—':side.cd>0?side.cd.toFixed(1)+'s':'READY');
   setText(v.message,expire[v===t?0:1]>clock?messages[v===t?0:1]:'')
  }
  if(g.watching){

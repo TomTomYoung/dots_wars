@@ -34,7 +34,7 @@ function verifyBodies(g) {
     for (const c of a.cells) {
       assert.ok(c.hp > 0 && c.hp <= c.max);
       const pixel = wrap(a.x + c.dx, g.w) + g.w * wrap(a.y + c.dy, g.h);
-      assert.ok(!g.stars.has(pixel), 'Body covers a resting star');
+      assert.ok(!g.stars.has(pixel), 'Body covers a drifting star');
       assert.ok(!occupied.has(pixel), 'Overlapping pixel on ' + a.name);
       occupied.add(pixel);
     }
@@ -51,6 +51,8 @@ test('Space starts at 1 px. Offscreen opponents attack and absorb each other', (
     if (x >= 0 && x < g.viewW && y >= 0 && y < g.viewH) initial.push(s);
   });
   assert.equal(initial.length, 1404);
+  const opening = Array.from(g.stars.values(), s => [s, s.key]);
+  const firstX = g.e.x;
   for (const s of initial) assert.equal(g.stars.get(s.y * g.w + s.x), s);
   assert.equal(g.w, g.viewW * 10);
   assert.equal(g.h, g.viewH * 10);
@@ -60,6 +62,11 @@ test('Space starts at 1 px. Offscreen opponents attack and absorb each other', (
   let offscreen = false;
   for (let tick = 0; tick < 180; tick++) {
     orbitStep(g, tick < 68 ? right : idle);
+    if (tick === 19) {
+      const moved = opening.filter(([s, key]) => s.key !== key).length;
+      assert.ok(moved > 140000, moved + ' stars changed position');
+      assert.ok(g.units.find(a => a.uid === 1).x < firstX);
+    }
     offscreen ||= g.ledger.some(e => !e.player && !e.mutual && e.amount > 0 && (
       Math.abs(short(e.x - g.p.x, g.w)) > g.viewW / 2 ||
       Math.abs(short(e.y - g.p.y, g.h)) > g.viewH / 2
@@ -71,6 +78,14 @@ test('Space starts at 1 px. Offscreen opponents attack and absorb each other', (
   assert.ok(g.units.some(a => a.kind === 'spark' && a.moving));
   assert.ok(g.ledger.some(e => !e.player && /微星/.test(e.winner + e.loser)));
   assert.equal(survivors(g), g.total - g.kills - g.cpuKills);
+  for (const s of g.stars.values()) {
+    assert.equal(s.owner, s);
+    for (const p of s.pack || [s]) {
+      assert.equal(p.owner, s);
+      assert.equal(g.stars.get(p.x + g.w * p.y), p);
+      assert.equal(g.starGrid[p.bin][p.at], p);
+    }
+  }
   verifyBodies(g);
 });
 
@@ -178,12 +193,12 @@ test('A star survives a rear hit, wakes up and can defeat the player', () => {
   placeStar(g, s);
   g.e = nearest(g, p);
   const star = g.e;
-  assert.equal(star.resting, true);
+  assert.equal(star.drifting, true);
   orbitStep(g, {x: -1, y: 0, z: 0});
   assert.equal(g.stars.size, 0);
   assert.ok(g.units.includes(star));
   assert.equal(star.core.hp, star.core.max);
-  assert.equal(star.resting, false);
+  assert.equal(star.drifting, false);
   p.core.hp = 1;
   for (let t = 0; t < 240 && !g.over; t++) orbitStep(g, idle);
   assert.equal(g.over, 'lose');
@@ -218,7 +233,7 @@ test('A surviving star keeps the match running when all other ships are gone', (
   assert.ok(g.units.some(a => a.uid === 801));
 });
 
-test('Rotation sweeps up a resting star only when a real pixel reaches it', () => {
+test('Rotation sweeps up a drifting star only when a real pixel reaches it', () => {
   const g = arena(2);
   const p = g.p;
   // Pick up the first star with a head-on hit, leaving an arm one pixel long.
@@ -236,4 +251,63 @@ test('Rotation sweeps up a resting star only when a real pixel reaches it', () =
   assert.equal(g.stars.size, 1);
   assert.equal(g.stars.values().next().value.uid, 912);
   verifyBodies(g);
+});
+
+test('Drift wraps across seams and updates the target and the exact hit pixel', () => {
+  const g = arena(2);
+  const s = {uid: 900, x: g.w - 1, y: 20, tint: 2, q: 0, delay: 1, stride: 10};
+  const t = {uid: 901, x: 45, y: 0, tint: 5, q: 3, delay: 1};
+  g.p.x = 5;
+  g.p.y = 20;
+  placeStar(g, s);
+  placeStar(g, t);
+  g.e = nearest(g, g.p);
+  const old = s.key;
+  orbitStep(g, idle);
+  assert.equal(s.x, 0);
+  assert.equal(t.y, g.h - 1);
+  assert.equal(g.e.x, s.x);
+  assert.equal(g.stars.has(old), false);
+  assert.equal(g.stars.get(20 * g.w), s);
+  const near = [];
+  visitStars(g, 0, 20, 1, 1, p => near.push(p.uid));
+  assert.deepEqual(near, [900]);
+  verifyBodies(g);
+});
+
+test('A drifting star hits an idle ship unopposed. Both take damage head-on', () => {
+  for (const input of [idle, right]) {
+    const g = arena(2), p = g.p;
+    placeStar(g, {uid: 810, x: p.x + 1, y: p.y, q: 2, tint: 6, delay: 1});
+    const defenseAtContact = p.core.def;
+    orbitStep(g, input);
+    assert.equal(p.core.hp, p.core.max - 106 + defenseAtContact);
+    assert.equal(g.kills, input === idle ? 0 : 1);
+    assert.equal(p.cells.length, input === idle ? 1 : 2);
+    verifyBodies(g);
+  }
+});
+
+test('Drifting stars collide without a chase. The captured dot travels with its winner', () => {
+  const g = arena(2);
+  g.nextScout = Infinity;
+  const a = {uid: 820, x: 7, y: 7, q: 0, tint: 6, delay: 1, stride: 10};
+  const b = {uid: 821, x: 8, y: 7, q: 2, tint: 0, delay: 7};
+  placeStar(g, a);
+  placeStar(g, b);
+  orbitStep(g, idle);
+  assert.equal(g.cpuKills, 1);
+  assert.equal(g.stars.size, 1);
+  assert.equal(a.pack.length, 2);
+  assert.equal(a.hp, 72 - (38 - 33));
+  assert.equal(b.owner, a);
+  const old = b.key;
+  for (let i = 0; i < 10; i++) orbitStep(g, idle);
+  assert.notEqual(old, b.key);
+  assert.equal(g.stars.get(old), null);
+  assert.equal(b.x - a.x, 1);
+  assert.equal(g.stars.get(a.key), a);
+  assert.equal(g.stars.get(b.key), b);
+  assert.equal(g.units.length, 2);
+  assert.equal(g.ledger[0].winner, '微星 820');
 });
