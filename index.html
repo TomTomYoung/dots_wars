@@ -341,6 +341,7 @@ body.galaxy.pureDots #score,body.galaxy.pureDots #clock,body.galaxy.pureDots #la
  <p><kbd>Z</kbd> で左に、<kbd>X</kbd> で右に90°回転します。腕を振る途中で当てると反撃を受けず、先端ほど強くなります。1ドットのときは、回転中に自分からぶつかるか相手が突っ込むと回転攻撃になります。回転同士は無傷で弾かれます。<strong>SPINが満タン</strong>になると次の回転ができます。</p>
  <h3>付け根を切って、一気に吸収</h3>
  <canvas class="helpPic" id="teach" aria-label="緑の付け根を上から破壊すると、4ドットが水色の自機に移る"></canvas><p>この拡大図では、黄色い枠の緑の点を上から壊せば、4ドットをまとめて奪えます。HPが0になったドットと、そこから先でコアと上下左右につながらなくなった部分を奪います。コアを壊せば残りも全部吸収します。壊した1個は全回復し、一緒に移る部分は残りHPを引き継ぎます。奪った形は接触した場所にできるだけ近く、向きとつながりを保って結合します。<strong>Lvは所有ドット数</strong>です。</p>
+ <p><strong>敵のコアを壊すと、自機のコアのHPが回復します。</strong>回復量は敵コアの最大HPの半分（端数切り捨て）で、自機の最大HPが上限です。外装だけを壊したときや相打ちでは回復しません。</p>
  <h3>色と形で変わる能力</h3>
  <p>赤は残りHPです。緑の値を2で割ると基本ST、青の値を6で割ると基本DFになります（四捨五入）。青が強いほど低速です。隣接が1個の先端はSTが1.5倍、3個以上の部分はDFが1.5〜2倍になります。大きな機体ほど遅く、長い腕ほど回転に時間がかかります。</p>
  <div id="stats"><b>拡大図のドットを選んで能力を確認（◆はコア）</b><canvas id="inspect"></canvas><div id="readout"></div></div>
@@ -561,6 +562,7 @@ function attach(dst,src,group,anchor,hit,nx,ny){
 }
 function exchange(g,h,lostP,lostE){
  let {p,e}=g;
+ let healed=0;
  // Both hits were evaluated on the same frame, before either collection was changed.
  let pc={x:h.c.x,y:h.c.y},ec={x:h.d.x,y:h.d.y};
  function retain(cells,lost){
@@ -577,12 +579,21 @@ function exchange(g,h,lostP,lostE){
   // In a KO the winner keeps its own briefly broken contact point.
   if(p.cells.length){p.cells=g.preP;h.c.hp=Math.max(1,h.c.hp);lostP=[]}
   if(e.cells.length){e.cells=g.preE;h.d.hp=Math.max(1,h.d.hp);lostE=[]}
+  // In space either side can be the player. Resolve both hits before
+  // healing so a simultaneous core loss can never revive the player.
+  const winner=p.cells.length?p:e;
+  if(winner.id===0&&winner.cells.length){
+   const core=winner.core,enemy=winner===p?e:p;
+   healed=Math.min(core.max-core.hp,Math.floor(enemy.core.max/2));
+   core.hp+=healed
+  }
  }
  if(lostE.length)attach(p,e,lostE,pc,ec,h.nx,h.ny);
  if(lostP.length)attach(e,p,lostP,ec,pc,-h.nx,-h.ny);
  rebuild(p);rebuild(e);arenaSize(g);
  g.stolen+=lostE.length;g.best=Math.max(g.best,lostE.length);
- g.notify("gain",{np:lostE.length,ne:lostP.length,h});
+ g.notify("gain",{np:lostE.length,ne:lostP.length,h,healed});
+ return healed
 }
 function separate(g,h){
  const a=g.p,b=g.e;
@@ -1439,9 +1450,10 @@ function clashAt(g,a,b,h){
  const lostA=c.hp<=0?cut(a,c):[],lostB=d.hp<=0?cut(b,d):[];
  const deadA=c===a.core&&c.hp<=0,deadB=d===b.core&&d.hp<=0;
  const absA=deadA?0:lostB.length,absB=deadB?0:lostA.length;
+ let healed=0;
  if(sa)finishSpin(a);if(sb)finishSpin(b);
  if(lostA.length||lostB.length){
-  exchange({space:true,p:a,e:b,preP:a.cells,preE:b.cells,stolen:0,best:0,notify:()=>{}},h,lostA,lostB);
+  healed=exchange({space:true,p:a,e:b,preP:a.cells,preE:b.cells,stolen:0,best:0,notify:()=>{}},h,lostA,lostB);
   if(a.id&&b.id)g.cpuGains+=absA+absB;
   if(!a.id)g.stolen+=absA;if(!b.id)g.stolen+=absB;
   g.peak=Math.max(g.peak,g.p.cells.length);
@@ -1467,7 +1479,7 @@ function clashAt(g,a,b,h){
  if(!a.id||!b.id){
   g.e=a.id?a:b;
   g.notify('hit',{dp:a.id?de:dp,de:a.id?dp:de,clash:both});
-  if(absA||absB)g.notify('gain',{np:a.id?absB:absA,ne:a.id?absA:absB})
+  if(absA||absB)g.notify('gain',{np:a.id?absB:absA,ne:a.id?absA:absB,healed})
  }
  if(deadA||deadB){
   let victor=deadA?b:a,fallen=deadA?a:b;
@@ -1810,7 +1822,7 @@ function feedback(type,v){
   beep(clash?'clash':dp||de?'hit':'guard')
  }
  if(type==='gain'){
-  if(v.np)note(p,'+'+v.np+' px',1.1);
+  if(v.np)note(p,'+'+v.np+' px'+(v.healed?'  +'+v.healed+' HP':''),1.1);
   if(v.ne)note(e,'+'+v.ne+' px',1.1);
   beep('take')
  }
