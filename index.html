@@ -394,18 +394,33 @@ function opponent(i){
  }));
  return s;
 }
-const key=(x,y)=>x+','+y;
-function piece(s){let [r,g,b]=s.rgb;return {x:s.x,y:s.y,rgb:s.rgb,max:r,hp:r,st:Math.round(g/2),df:Math.round(b/6),speed:1.13-b*.00115,flash:0,acquire:0}}
+const key=(x,y)=>y*65536+x;
+function piece(s){let [r,g,b]=s.rgb;return {x:s.x,y:s.y,rgb:s.rgb,max:r,hp:r,st:Math.round(g/2),df:Math.round(b/6),speed:1.13-b*.00115,flash:0,acquire:0,
+ links:[],atk:0,def:0,radius:0,dx:0,dy:0,wx:0,wy:0,point:null,lastR:-1,tint:''}}
+// Give all ships and promoted stars the same fields, including the hot
+// motion/contact fields. A promotion never changes the layout in mid-tick.
 function makeSide(id,shape,space=false){
  const a={id,space,cells:shape.map(piece),x:0,y:0,q:id?2:0,vx:0,vy:0,ix:0,iy:0,
-  turn:null,cd:0,cdMax:1,stun:0,angle:id*PI,flash:0,moving:false,rx:0,ry:0,hold:0,active:false};
+  turn:null,cd:0,cdMax:1,stun:0,angle:id*PI,flash:0,moving:false,rx:0,ry:0,hold:0,active:false,
+  core:null,r:0,speed:0,duration:0,recovery:0,spinPower:0,vulnerable:null,co:0,si:0,
+  box:{l:0,r:0,t:0,b:0},mask:null,bound:0,uid:0,kind:'',name:'',color:'',pace:1,
+  nextLook:0,think:0,phase:0,hand:0,until:0,k:0,aim:null,cmd:null,hitAt:-1,
+  freeze:0,guard:-1,last:null,edge:null,drifting:false,alertAt:0,approach:0,
+  stop:false,near:Infinity,mx:0,my:0,seq:0,seen:0,changed:-1,
+  pose:0,aimCache:null,offsets:null,offsetPose:-1,
+  bitmap:null,span:0,maskValid:false,linksMap:null};
  a.core=a.cells[0]; rebuild(a);return a;
 }
 function snapshot(a){return a.cells.map(c=>({x:c.x,y:c.y,rgb:c.rgb}))}
 function rebuild(a){
- let byXY=new Map(a.cells.map(c=>[key(c.x,c.y),c])),I=0,thrust=0,r=0;
+ const byXY=a.linksMap??=new Map();
+ byXY.clear();
+ for(const c of a.cells)byXY.set(key(c.x,c.y),c);
+ let I=0,thrust=0,r=0;
  for(let c of a.cells){
-  c.links=dirs.map(([x,y])=>byXY.get(key(x+c.x,y+c.y))).filter(Boolean);
+  const k=key(c.x,c.y),links=c.links;links.length=0;
+  let n1=byXY.get(k+1),n2=byXY.get(k+65536),n3=byXY.get(k-1),n4=byXY.get(k-65536);
+  if(n1)links.push(n1);if(n2)links.push(n2);if(n3)links.push(n3);if(n4)links.push(n4);
   let n=c.links.length;c.atk=Math.round(c.st*[1,1.5,1,.8,.5][n]);c.def=Math.round(c.df*[1,.75,1,1.5,2][n]);
   c.radius=Math.hypot(c.x,c.y);r=Math.max(r,c.radius);I+=1+c.radius*c.radius;thrust+=c.speed;
  }
@@ -414,7 +429,7 @@ function rebuild(a){
  a.duration=clamp(.125*inertia,.145,1.6);
  a.recovery=clamp(.53+inertia*.094,.62,1.95);
  a.spinPower=Q/a.duration;
- a.vulnerable=new Map();
+ if(!a.space)a.vulnerable=new Map();
  if(!a.space&&a.cells.length)for(let c of a.cells){
   if(c!==a.core&&c.links.length>1){const k=cut(a,c).length;if(k>1)a.vulnerable.set(c,k)}
  }
@@ -423,29 +438,35 @@ function rebuild(a){
 // The broken cell and all components no longer connected to the core change hands together.
 function cut(a,hit){
  if(hit===a.core)return a.cells.slice();
+ if(hit.links?.length===1)return [hit];
  let seen=new Set([a.core]),todo=[a.core];
  while(todo.length)for(let c of todo.pop().links)if(c!==hit&&!seen.has(c)){seen.add(c);todo.push(c)}
  return a.cells.filter(c=>!seen.has(c));
 }
 // Each concentric square consists of 8r different pixels. Rotate it by an
 // integer number of steps, so even intermediate poses never lose a pixel.
-function lattice(x,y,q,fraction=0){
- let [u,v]=gridrot(x,y,q),r=Math.max(Math.abs(x),Math.abs(y));
- if(!fraction||!r)return [u,v];
- let n=u===r?v+r:v===r?3*r-u:u===-r?5*r-v:7*r+u;
- n=(n+8*r+Math.sign(fraction)*Math.round(2*r*Math.abs(fraction)))%(8*r);
- return n<2*r?[r,n-r]:n<4*r?[3*r-n,r]:n<6*r?[-r,5*r-n]:[n-7*r,-r];
-}
 function updatePos(a){
- let angle=a.angle;
+ const angle=a.angle,frac=a.turn?(angle-a.turn.from)/Q:0;
  a.co=Math.cos(angle);a.si=Math.sin(angle);
- let l=0,t=0,r=0,b=0,frac=a.turn?(angle-a.turn.from)/Q:0;
- for(let c of a.cells){
-  [c.dx,c.dy]=lattice(c.x,c.y,a.q,frac);
-  c.wx=a.x+c.dx;c.wy=a.y+c.dy;
-  l=Math.min(l,c.dx);r=Math.max(r,c.dx);t=Math.min(t,c.dy);b=Math.max(b,c.dy);
+ const row=dirs[(a.q%4+4)%4],cos=row[0],sin=row[1];
+ let l=0,t=0,r=0,b=0;
+ for(const c of a.cells){
+  let x=cos*c.x-sin*c.y,y=sin*c.x+cos*c.y;
+  if(frac&&(x||y)){
+   const d=Math.max(Math.abs(x),Math.abs(y));
+   let n=x===d?y+d:y===d?3*d-x:x===-d?5*d-y:7*d+x;
+   n=(n+8*d+Math.sign(frac)*Math.round(2*d*Math.abs(frac)))%(8*d);
+   if(n<2*d){x=d;y=n-d}
+   else if(n<4*d){x=3*d-n;y=d}
+   else if(n<6*d){x=-d;y=5*d-n}
+   else{x=n-7*d;y=-d}
+  }
+  c.dx=x;c.dy=y;
+  if(!a.space){c.wx=a.x+x;c.wy=a.y+y}
+  l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y)
  }
- a.box={l:l-.5,t:t-.5,r:r+.5,b:b+.5};
+ a.box.l=l-.5;a.box.t=t-.5;a.box.r=r+.5;a.box.b=b+.5;
+ a.maskValid=false;a.bound=Math.ceil(a.r);a.pose++
 }
 function keepIn(a,g){
  let {l,r,t,b}=a.box;
@@ -542,7 +563,14 @@ function exchange(g,h,lostP,lostE){
  let {p,e}=g;
  // Both hits were evaluated on the same frame, before either collection was changed.
  let pc={x:h.c.x,y:h.c.y},ec={x:h.d.x,y:h.d.y};
- p.cells=p.cells.filter(c=>!lostP.includes(c));e.cells=e.cells.filter(c=>!lostE.includes(c));
+ function retain(cells,lost){
+  if(!lost.length)return cells;
+  if(lost.length===cells.length)return [];
+  if(lost.length===1)return cells.filter(c=>c!==lost[0]);
+  const removed=new Set(lost);
+  return cells.filter(c=>!removed.has(c))
+ }
+ p.cells=retain(p.cells,lostP);e.cells=retain(e.cells,lostE);
  if(!p.cells.length||!e.cells.length){
   if(!p.cells.length)lostE=[];
   if(!e.cells.length)lostP=[];
@@ -710,22 +738,29 @@ function visitStars(g,x,y,rx,ry,visit){
   }
  }
 }
-// Intrusive chains avoid deleting and recreating hundreds of thousands
-// of map entries per second. Always test the full key on a hash collision.
-function starAt(g,k){
- let p=g.slots[k&starMask];
+// Most stars stay within their 8 x 8 tile on a step. Keep one chain per
+// hashed tile and compare full pixel keys, even across wrapped coordinates.
+function starSlot(g,x,y){return ((x>>3)+(y>>3)*g.slotCols)&starMask}
+function pixelAt(g,x,y){
+ let p=g.slots[starSlot(g,x,y)];
+ if(!p)return null;
+ const k=x+y*g.w;
  while(p&&p.key!==k)p=p.next;
  return p
 }
+function starAt(g,k){return pixelAt(g,k%g.w,Math.floor(k/g.w))}
 function linkPixel(g,p){
- const k=p.key=p.x+p.y*g.w,slot=k&starMask;
- p.next=g.slots[slot];g.slots[slot]=p
+ const slot=starSlot(g,p.x,p.y);
+ p.key=p.x+p.y*g.w;p.next=g.slots[slot];g.slots[slot]=p;
+ if(p.next)p.next.alone=false;
+ p.alone=!p.next
 }
 function unlinkPixel(g,p){
- const k=p.key&starMask;
+ const k=starSlot(g,p.x,p.y);
  let head=g.slots[k];
- if(head===p)g.slots[k]=p.next;
- else{while(head.next!==p)head=head.next;head.next=p.next}
+ if(head===p)head=g.slots[k]=p.next;
+ else{let v=head;while(v.next!==p)v=v.next;v.next=p.next}
+ if(head&&!head.next)head.alone=true;
  p.next=null
 }
 function enterBin(g,p,bin){
@@ -752,8 +787,12 @@ function removeStar(g,s){
 }
 function seedStars(g,count){
  g.bx=Math.max(1,Math.floor(g.w/92));g.by=Math.max(1,Math.floor(g.h/92));
- g.driftBins=new Array(g.bx*g.by).fill(null);g.zoneX=Int32Array.from({length:g.w},(_,x)=>Math.floor(x*g.bx/g.w));
+ g.driftBins=new Array(g.bx*g.by);
+ g.zoneX=Int32Array.from({length:g.w},(_,x)=>Math.floor(x*g.bx/g.w));
  g.zoneY=Int32Array.from({length:g.h},(_,y)=>Math.floor(y*g.by/g.h)*g.bx);
+ g.slotCols=Math.ceil(g.w/8);
+ g.tileCols=Math.ceil(g.w/16);
+ g.solid=new Uint8Array(g.tileCols*Math.ceil(g.h/16));
  g.roster=new Set();g.groups=new Set();g.starGrid=[];g.slots=new Array(starMask+1).fill(null);
  g.pulses=Array.from({length:64},()=>[]);
  g.stars={get size(){return g.roster.size},values:()=>g.roster.values(),
@@ -786,7 +825,7 @@ function seedStars(g,count){
   placeStar(g,{x,y,uid:i+g.units.length,tint,q:Math.floor(rnd()*4),stride,
    delay,turns:Math.floor(rnd()*3)-1,
    age:0,owner:null,hp:0,ink:null,pack:null,course:0,k:0,key:0,bin:0,at:0,
-   next:null,live:true,recoil:0,contact:-1})
+   next:null,alone:false,live:true,recoil:0,contact:-1})
  }
  g.nextScout=1;
 }
@@ -829,21 +868,24 @@ function wakeStar(g,s,target=null,a=starBody(g,s)){
   }
  }
  for(const c of a.cells)c.point=null;
- g.units.push(a);
- return a
+ a.seq=g.units.length;g.units.push(a);
+ markChanged(g,a);return a
 }
 function driftHit(g,a){
+ if(!g.roster.size)return null;
  for(const c of a.cells){
-  const k=wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w;
-  const p=starAt(g,k);
+  const p=pixelAt(g,wrap(a.x+c.dx,g.w),wrap(a.y+c.dy,g.h));
   if(p)return {c,p}
  }
  return null
 }
 function movePixel(g,p,dx,dy){
- unlinkPixel(g,p);
- p.x=wrap(p.x+dx,g.w);p.y=wrap(p.y+dy,g.h);
- linkPixel(g,p);
+ const x=wrap(p.x+dx,g.w),y=wrap(p.y+dy,g.h);
+ if(((x^p.x)|(y^p.y))<8){
+  p.x=x;p.y=y;p.key=x+y*g.w
+ }else{
+  unlinkPixel(g,p);p.x=x;p.y=y;linkPixel(g,p)
+ }
  const bin=starBin(g,p.x,p.y);
  if(bin!==p.bin){leaveBin(g,p);enterBin(g,p,bin)}
 }
@@ -887,15 +929,16 @@ function driftBattle(g,p,t,nx,ny){
 }
 function driftContact(g,s,p,dx,dy){
  const x=wrap(p.x+dx,g.w),y=wrap(p.y+dy,g.h);
- const other=starAt(g,x+y*g.w);
+ const other=p.alone&&((x^p.x)|(y^p.y))<8?null:pixelAt(g,x,y);
  if(other&&other.owner!==s){
   if(other.owner.contact!==g.frame)driftBattle(g,p,other,dx,dy);
   return true
  }
+ if(!g.solid[(x>>4)+(y>>4)*g.tileCols])return false;
  const bin=g.driftBins[g.zoneX[x]+g.zoneY[y]];
  if(bin)for(const a of bin){
   const u=short(x-a.x,g.w),v=short(y-a.y,g.h);
-  if(Math.abs(u)>a.bound||Math.abs(v)>a.bound||!footprint(a).has(v*PACK+u))continue;
+  if(Math.abs(u)>a.bound||Math.abs(v)>a.bound||!hullPixel(a,u,v))continue;
   // Keep the last free position. The usual per-pixel movement pass handles
   // the impact (including turns, cooldown and simultaneous attack).
   const b=wakeStar(g,s);b.mx=dx;b.my=dy;
@@ -913,7 +956,7 @@ function driftStars(g){
    let course=s.course;
    if(s.recoil){if(!--s.recoil)s.course=s.q}
    else if(s.turns&&++s.age%3===0)course=(course+s.turns+4)%4;
-   const dx=dirs[course][0],dy=dirs[course][1];
+   const dx=course===0?1:course===2?-1:0,dy=course===1?1:course===3?-1:0;
    let hit=false;
    if(s.pack){
     for(const p of s.pack)if(driftContact(g,s,p,dx,dy)){hit=true;break}
@@ -933,12 +976,12 @@ function displaceStars(g,a){
   for(const b of g.units){
    if(!b.cells.length)continue;
    const u=short(x-b.x,g.w),v=short(y-b.y,g.h);
-   if(Math.abs(u)<=b.bound&&Math.abs(v)<=b.bound&&footprint(b).has(v*PACK+u))return false
+   if(Math.abs(u)<=b.bound&&Math.abs(v)<=b.bound&&hullPixel(b,u,v))return false
   }
   return true
  }
  for(const c of a.cells){
-  const p=starAt(g,wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w);
+  const p=pixelAt(g,wrap(a.x+c.dx,g.w),wrap(a.y+c.dy,g.h));
   if(!p)continue;
   const s=p.owner;
   search:for(let d=1;d<=Math.max(g.w,g.h);d++)for(const [u,v] of dirs){
@@ -1083,31 +1126,47 @@ function orbitWorld(w,h,emit=()=>{},seed=(Math.random()*4294967296)>>>0,starCoun
  seedStars(g,starCount);
  g.total=survivors(g);g.mass=g.units.reduce((s,a)=>s+a.cells.length,g.stars.size);
  g.e=g.units[1];g.focus=g.p;g.leader=g.units.reduce((a,b)=>a.cells.length>b.cells.length?a:b);
- g.buckets=new Map();g.allHits=0;
+ g.usedBins=[];g.allHits=0;
+ g.changed=[];g.serial=0;g.liveBins=false;
  return g
 }
 // Work in core-relative coordinates. A large ship can coast without re-hashing
 // its hull. Only turns or changes to the body invalidate the local footprint.
 const orbitDt=1/40;
 function setPose(a){
- updatePos(a);a.mask=null;a.bound=Math.ceil(a.r);
+ updatePos(a);
 }
-function footprint(a){
- if(!a.mask){
-  a.mask=new Map();
-  for(let c of a.cells)a.mask.set(c.dy*PACK+c.dx,c)
+function indexHull(a){
+ const span=2*a.bound+1;
+ if(span*span>Math.max(4096,a.cells.length*32)){
+  a.span=0;const m=a.mask??=new Map();m.clear();
+  for(const c of a.cells)m.set(c.dy*PACK+c.dx,c)
+ }else{
+  a.span=span;
+  const n=span*span;
+  if(!a.bitmap||a.bitmap.length<n)a.bitmap=new Uint32Array(n);
+  else a.bitmap.fill(0,0,n);
+  const center=(span+1)*a.bound;
+  for(let i=0;i<a.cells.length;i++){
+   const c=a.cells[i];a.bitmap[center+c.dy*span+c.dx]=i+1
+  }
  }
- return a.mask
+ a.maskValid=true
+}
+function hullPixel(a,x,y){
+ if(Math.abs(x)>a.bound||Math.abs(y)>a.bound)return;
+ if(!a.maskValid)indexHull(a);
+ if(!a.span)return a.mask.get(y*PACK+x);
+ const i=a.bitmap[(a.bound+y)*a.span+a.bound+x];
+ if(i)return a.cells[i-1]
 }
 function meets(g,a,b){
- let x=short(b.x-a.x,g.w),y=short(b.y-a.y,g.h);
+ const x=short(b.x-a.x,g.w),y=short(b.y-a.y,g.h);
  if(x+b.box.l>=a.box.r||x+b.box.r<=a.box.l||y+b.box.t>=a.box.b||y+b.box.b<=a.box.t)return null;
  if(a.cells.length<=b.cells.length){
-  let mask=footprint(b);
-  for(let c of a.cells){let d=mask.get((c.dy-y)*PACK+c.dx-x);if(d)return {c,d}}
+  for(const c of a.cells){const d=hullPixel(b,c.dx-x,c.dy-y);if(d)return {c,d}}
  }else{
-  let mask=footprint(a);
-  for(let d of b.cells){let c=mask.get((d.dy+y)*PACK+d.dx+x);if(c)return {c,d}}
+  for(const d of b.cells){const c=hullPixel(a,d.dx+x,d.dy+y);if(c)return {c,d}}
  }
  return null
 }
@@ -1147,17 +1206,28 @@ function weld(dst,src,group,anchor,hit,nx,ny){
 }
 function nearest(g,a,weighted=false){
  let best=null,val=Infinity;
- for(let b of g.units){
-  if(a===b||!b.cells.length)continue;
-  const x=short(b.x-a.x,g.w),y=short(b.y-a.y,g.h);
-  let w=Math.max(1,Math.sqrt(x*x+y*y)-b.bound-a.bound);
-  if(weighted){
-   if(!b.id&&g.time<5&&g.units.length>2)w+=g.base*.6;
-   if(b===a.aim)w*=.73;
-   if(a.kind==='bug'||a.kind==='wing')w*=Math.max(.65,1-.04*b.k);
-   if(a.kind==='ray'||a.kind==='lance')w*=clamp((b.cells.length/a.cells.length)**.1,.65,1.5)
+ // Lower bound on the score multiplier, including current-target bias.
+ const bias=weighted?(a.kind==='bug'||a.kind==='wing'||a.kind==='ray'||a.kind==='lance'?.65:1):1;
+ // Edges contain every pair within twice the broad-phase padding.
+ // A local target wins only if even the lowest possible outside score
+ // is strictly worse. Otherwise compare the complete roster as before.
+ const local=weighted&&a.edge.length;
+ for(let pass=local?0:1;pass<2;pass++){
+  for(let b of pass?g.units:a.edge){
+   if(a===b||!b.cells.length)continue;
+   const x=short(b.x-a.x,g.w),y=short(b.y-a.y,g.h);
+   const reach=val/(weighted&&b===a.aim?bias*.73:bias)+a.bound+b.bound+1;
+   if(Math.abs(x)>reach||Math.abs(y)>reach)continue;
+   let w=Math.max(1,Math.sqrt(x*x+y*y)-b.bound-a.bound);
+   if(weighted){
+    if(!b.id&&g.time<5&&g.units.length>2)w+=g.base*.6;
+    if(b===a.aim)w*=.73;
+    if(a.kind==='bug'||a.kind==='wing')w*=Math.max(.65,1-.04*b.k);
+    if(a.kind==='ray'||a.kind==='lance')w*=clamp((b.cells.length/a.cells.length)**.1,.65,1.5)
+   }
+   if(w<val||weighted&&w===val&&b.seq<best.seq){val=w;best=b}
   }
-  if(w<val){val=w;best=b}
+  if(!pass&&val<2*Math.max(14,Math.ceil(g.base*.012))*bias*.73)return best
  }
  if(!weighted&&g.stars.size){
   const range=Math.min(Math.hypot(g.w,g.h),val+a.bound);
@@ -1171,7 +1241,37 @@ function nearest(g,a,weighted=false){
  }
  return best
 }
-function fly(g,a,t){
+// Ship movement changes only the relative displacement. A turn, loss,
+// or attachment increments pose, invalidating every cached contact.
+function aimContact(a,b,dx,dy){
+ const hit=a.aimCache??={};
+ if(hit.uid===b.uid&&hit.from===a.pose&&hit.to===b.pose&&hit.dx===dx&&hit.dy===dy)return hit;
+ hit.uid=b.uid;hit.from=a.pose;hit.to=b.pose;hit.dx=dx;hit.dy=dy;
+ // Traverse the core first, then the remaining offsets in original order
+ // so equal scores and the 0.4 preference for the core resolve identically.
+ const len=2*b.cells.length;
+ if(b.offsetPose!==b.pose){
+  if(!b.offsets||b.offsets.length<len)b.offsets=new Int32Array(Math.max(16,len*2));
+  let i=0;
+  for(const c of b.cells){b.offsets[i++]=c.dx;b.offsets[i++]=c.dy}
+  b.offsetPose=b.pose
+ }
+ const points=b.offsets,box=b.box;
+ let best=Infinity,bx=dx,by=dy;
+ for(const c of a.cells){
+  const u=dx-c.dx,v=dy-c.dy;
+  const core=u*u+v*v-.4;
+  if(core<best){best=core;bx=u;by=v}
+  const ex=Math.max(0,u+box.l,-u-box.r),ey=Math.max(0,v+box.t,-v-box.b);
+  if(ex*ex+ey*ey>=best)continue;
+  for(let i=2;i<len;i+=2){
+   const x=u+points[i],y=v+points[i+1],score=x*x+y*y;
+   if(score<best){best=score;bx=x;by=y}
+  }
+ }
+ hit.x=bx;hit.y=by;return hit
+}
+function fly(g,a){
  let m=a.cmd;m.z=0;
  if(g.time<(a.approach||0)){m.x=-1;m.y=0;return m}
  if(!a.aim?.cells.length||g.time>=a.nextLook){
@@ -1184,12 +1284,8 @@ function fly(g,a,t){
  a.think=g.time+(gap>30?.105+g.random()*.05:.034);
  const close=gap<10;
  if(close&&a.cells.length*b.cells.length<9500){
-  let best=Infinity,bx=dx,by=dy;
-  for(let c of a.cells)for(let d of b.cells){
-   let x=dx+d.dx-c.dx,y=dy+d.dy-c.dy,v=x*x+y*y-(d===b.core?.4:0);
-   if(v<best){best=v;bx=x;by=y}
-  }
-  dx=bx;dy=by
+  const contact=aimContact(a,b,dx,dy);
+  dx=contact.x;dy=contact.y
  }
  let aim=Math.atan2(dy,dx),angle=aim,speed=a.pace;
  const phase=a.phase+g.time,late=g.units.length<=12||g.time>120;
@@ -1218,23 +1314,40 @@ function fly(g,a,t){
 }
 // Bin every swept bounding box, including seam crossings. No culling by camera.
 function neighbors(g){
- const bins=g.buckets;
- for(let list of bins.values())list.length=0;
+ // Clear only bins touched last tick. Empty bins stay allocated for reuse.
+ const bins=g.driftBins,used=g.usedBins;
+ for(let k of used)bins[k].length=0;
+ used.length=0;
  const nx=g.bx,ny=g.by;
+ g.solid.fill(0);
+ let seq=0;
  for(let a of g.units){
-  a.edge.length=0;a.near=Infinity;a.stop=false;
+  a.edge.length=0;a.near=Infinity;a.stop=false;a.seq=seq++;
+  // Empty 16 px tiles reject star-to-ship checks before probing a hull.
+  const left=a.x-a.bound,right=a.x+a.bound,top=a.y-a.bound,bottom=a.y+a.bound;
+  if(left>=0&&right<g.w&&top>=0&&bottom<g.h){
+   for(let j=top>>4;j<=(bottom>>4);j++){
+    const off=j*g.tileCols;
+    for(let i=left>>4;i<=(right>>4);i++)g.solid[off+i]=1
+   }
+  }else{
+   for(const c of a.cells)g.solid[(wrap(a.x+c.dx,g.w)>>4)+(wrap(a.y+c.dy,g.h)>>4)*g.tileCols]=1
+  }
  }
  for(let a of g.units){
-  let r=a.bound+Math.max(14,Math.ceil(g.base*.012));
+  const stamp=++g.serial,margin=Math.max(14,Math.ceil(g.base*.012)),r=a.bound+margin;
   let i0=Math.floor((a.x-r)*nx/g.w),i1=Math.min(i0+nx-1,Math.floor((a.x+r)*nx/g.w));
   let j0=Math.floor((a.y-r)*ny/g.h),j1=Math.min(j0+ny-1,Math.floor((a.y+r)*ny/g.h));
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
    let k=wrap(i,nx)+wrap(j,ny)*nx;
-   let bin=bins.get(k);if(!bin){bin=[];bins.set(k,bin);g.driftBins[k]=bin}
+   const bin=bins[k]??=[];
+   if(!bin.length)used.push(k);
    for(let b of bin){
+    if(b.seen===stamp)continue;
+    b.seen=stamp;
     let x=short(a.x-b.x,g.w),y=short(a.y-b.y,g.h),d=Math.sqrt(x*x+y*y)-a.bound-b.bound;
     a.near=Math.min(a.near,d);b.near=Math.min(b.near,d);
-    if(d>2*Math.max(14,Math.ceil(g.base*.012))||a.edge.includes(b))continue;
+    if(d>2*margin)continue;
     a.edge.push(b);b.edge.push(a)
    }
    bin.push(a)
@@ -1242,7 +1355,7 @@ function neighbors(g){
  }
 }
 function prepareMotion(g,a,m){
- for(let k of ['cd','stun','freeze'])a[k]=Math.max(0,a[k]-orbitDt);
+ a.cd=Math.max(0,a.cd-orbitDt);a.stun=Math.max(0,a.stun-orbitDt);a.freeze=Math.max(0,a.freeze-orbitDt);
  a.mx=a.my=0;
  if(a.freeze>0){a.moving=false;return}
  if(m.z)spin(g,a,m.z);
@@ -1264,27 +1377,57 @@ function prepareMotion(g,a,m){
  a.ix*=.77675;a.iy*=.77675;
  if(Math.abs(a.ix)+Math.abs(a.iy)<.17)a.ix=a.iy=0;
 }
+// The broad phase is built before motion. Expand searches by the maximum
+// travel this tick, and include every newly awakened, reshaped or displaced
+// ship even when its new position lies outside its original bins.
+function markChanged(g,a){
+ if(g.liveBins&&a.changed!==g.frame){a.changed=g.frame;g.changed.push(a)}
+}
+function nearbyShips(g,a,padding){
+ if(!g.liveBins)return g.units;
+ const nx=g.bx,ny=g.by,r=a.bound+padding+g.travel;
+ const i0=Math.floor((a.x-r)*nx/g.w),i1=Math.min(i0+nx-1,Math.floor((a.x+r)*nx/g.w));
+ const j0=Math.floor((a.y-r)*ny/g.h),j1=Math.min(j0+ny-1,Math.floor((a.y+r)*ny/g.h));
+ const stamp=++g.serial,out=[];
+ for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+  const bin=g.driftBins[wrap(i,nx)+wrap(j,ny)*nx];
+  if(bin)for(const b of bin)if(b.seen!==stamp){b.seen=stamp;out.push(b)}
+ }
+ for(const b of g.changed)if(b.seen!==stamp)out.push(b);
+ return out
+}
 function settle(g,a,nx,ny){
  if(!a.cells.length)return;
  let x=a.x,y=a.y;
- function vacant(){
-  for(let b of g.units)if(a!==b&&b.cells.length&&meets(g,a,b))return false;
+ function vacant(candidates){
+  for(let b of candidates)if(a!==b&&b.cells.length&&meets(g,a,b))return false;
   displaceStars(g,a);return true
  }
- if(vacant())return;
+ markChanged(g,a);
+ const local=nearbyShips(g,a,64);
+ if(vacant(local))return;
+ // Tighten the search only after the first overlap. Every attempted
+ // translation up to 64 px is covered, even across a world seam.
+ const nearby=local.filter(b=>{
+  const reach=a.bound+b.bound+64;
+  return Math.abs(short(b.x-x,g.w))<=reach&&Math.abs(short(b.y-y,g.h))<=reach
+ });
  for(let n=1;n<Math.max(g.w,g.h);n++){
   for(let k=-1;k<4;k++){
    const [u,v]=k===-1?[nx,ny]:dirs[k];
    a.x=(x+n*u+g.w)%g.w;a.y=(y+n*v+g.h)%g.h;
-   if(vacant())return;
+   if(vacant(n<=64?nearby:g.units))return;
   }
  }
 }
 function connectNearby(g,f){
- for(let u of g.units){
-  if(u===f||!u.cells.length||f.edge.includes(u))continue;
+ const local=nearbyShips(g,f,Math.max(30,g.base*.025));
+ // Movement resolves the first contact in original unit order.
+ if(local!==g.units)local.sort((a,b)=>a.seq-b.seq);
+ for(let u of local){
+  if(u===f||!u.cells.length)continue;
   let r=f.bound+u.bound+Math.max(30,g.base*.025);
-  if(Math.abs(short(u.x-f.x,g.w))<r&&Math.abs(short(u.y-f.y,g.h))<r){f.edge.push(u);u.edge.push(f)}
+  if(Math.abs(short(u.x-f.x,g.w))<r&&Math.abs(short(u.y-f.y,g.h))<r&&!f.edge.includes(u)){f.edge.push(u);u.edge.push(f)}
  }
 }
 function clashAt(g,a,b,h){
@@ -1305,7 +1448,8 @@ function clashAt(g,a,b,h){
   if(!h.driftPair)g.leaderChanged=true
  }
  if(!h.driftPair&&(sa||sb||lostA.length||lostB.length||h.woke)){
-  setPose(a);setPose(b);settle(g,a,-nx,-ny);settle(g,b,nx,ny);
+  markChanged(g,a);markChanged(g,b);
+  settle(g,a,-nx,-ny);settle(g,b,nx,ny);
   // Recompute contacts around both altered bodies for subsequent movers.
   for(let f of [a,b])if(f.cells.length)connectNearby(g,f)
  }
@@ -1363,7 +1507,7 @@ function moveOne(g,a,dx,dy,angle=a.angle){
   const vx=short(p.x-a.x-c.dx,g.w),vy=short(p.y-a.y-c.dy,g.h);
   const nx=Math.abs(vx)>=Math.abs(vy)?Math.sign(vx):0,ny=nx?0:Math.sign(vy);
   const b=wakeStar(g,s);
-  const d=footprint(b).get(short(p.y-b.y,g.h)*PACK+short(p.x-b.x,g.w));
+  const d=hullPixel(b,short(p.x-b.x,g.w),short(p.y-b.y,g.h));
   clashAt(g,a,b,{c,d,nx,ny,woke:true});return true
  }
  return false
@@ -1376,10 +1520,10 @@ function advanceUnit(g,a){
   let start=a.angle,end=z.from+z.dir*Q*Math.min(1,z.t/z.duration);
   let count=Math.max(1,Math.ceil(2*a.r*Math.abs(end-start)/Q));
   for(let i=1;i<=count;i++)if(moveOne(g,a,0,0,start+(end-start)*i/count))return;
-  if(z.t>=z.duration){finishSpin(a);setPose(a)}
+  if(z.t>=z.duration)finishSpin(a)
  }
  let {mx,my}=a;
- if(!a.edge.length&&!g.stars.size){a.x=wrap(a.x+mx,g.w);a.y=wrap(a.y+my,g.h);return}
+ if(!a.edge.length&&!g.roster.size){a.x=wrap(a.x+mx,g.w);a.y=wrap(a.y+my,g.h);return}
  let n=Math.max(Math.abs(mx),Math.abs(my)),x=0,y=0;
  for(let i=1;i<=n;i++){
   let u=Math.round(mx*i/n),v=Math.round(my*i/n);
@@ -1393,10 +1537,21 @@ function orbitStep(g,input){
  g.time+=orbitDt;g.frame++;
  stirStars(g);
  neighbors(g);
- for(let a of g.units)prepareMotion(g,a,a.id?fly(g,a):input);
+ g.changed.length=0;g.travel=1;
+ for(let a of g.units){
+  prepareMotion(g,a,a.id?fly(g,a):input);
+  g.travel=Math.max(g.travel,Math.abs(a.mx),Math.abs(a.my))
+ }
+ g.liveBins=true;
  driftStars(g);
  for(let i=0,n=g.units.length;i<n;i++)advanceUnit(g,g.units[(i+g.frame)%n]);
+ g.liveBins=false;
  if(g.dirty){
+  // Do not retain past neighborhoods and chains of defeated targets.
+  for(const u of g.units)if(!u.cells.length){
+   u.edge.length=0;u.aim=null;u.mask=null;u.bitmap=null;u.linksMap=null;u.offsets=null;
+   if(u!==g.focus)u.last=null
+  }
   g.units=g.units.filter(u=>u.cells.length);g.dirty=false;
  }
  if(g.units.length<2&&g.stars.size)stirStars(g);
@@ -1823,9 +1978,18 @@ function renderOrbit(g){
  // Drifting enemies are drawn from the collision grid. The nebula alone
  // scrolls at a different speed. Stars stay in world space with guides off.
  const mx=w>>1,my=h>>1;
+ // The grid has one occupant per pixel. Batch intact stars by palette
+ // without changing the order of ship overlays or damaged-star colors.
+ const batches=g.paintStars??=starInk.map(()=>[]);
  visitStars(g,cam.x,cam.y,Math.ceil(w/2),Math.ceil(h/2),(s,dx,dy)=>{
-  c.fillStyle=s.ink;c.fillRect(mx+dx,my+dy,1,1)
+  if(s.ink===starInk[s.tint])batches[s.tint].push(mx+dx,my+dy);
+  else{c.fillStyle=s.ink;c.fillRect(mx+dx,my+dy,1,1)}
  });
+ for(let i=0;i<batches.length;i++){
+  let xy=batches[i];c.fillStyle=starInk[i];
+  for(let k=0;k<xy.length;k+=2)c.fillRect(xy[k],xy[k+1],1,1);
+  xy.length=0
+ }
  const visible=[],labels=[];
  if(g.e?.drifting){
   const {x,y}=onScreen(g,g.e,cam);
@@ -2243,6 +2407,9 @@ $('closeRecords').onclick=()=>$('records').close();
 function loop(now){
  if(density!==devicePixelRatio)fit();
  let t=last?Math.min(.075,(now-last)/1000):0;last=now;
+ // A space frame changes only on a simulation tick, mode change, resize
+ // or guide toggle. The last two already draw directly in their handlers.
+ const before=game.frame;
  if(!modal()&&mode!=='pause'&&mode!=='result'){
   clock+=t;
   if(mode==='play'){
@@ -2255,9 +2422,11 @@ function loop(now){
    }
    soundtrack()
   }
-  visualStep(t);hud()
+  visualStep(t);
+  if(!spaceMode||before!==game.frame||mode!==lastDrawMode||mode==='finish')hud()
  }
- if(mode==='play'||mode==='finish'||mode==='ready'||mode!==lastDrawMode)draw();lastDrawMode=mode;requestAnimationFrame(loop)
+ if(mode!==lastDrawMode||mode==='finish'||(spaceMode?before!==game.frame:mode==='play'||mode==='ready'))draw();
+ lastDrawMode=mode;requestAnimationFrame(loop)
 }
 let lastDrawMode='';
 drawLogo();tabStyle();fit();prepare();new ResizeObserver(fit).observe($('plane'));

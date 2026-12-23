@@ -10,11 +10,11 @@ assert.ok(model, 'Missing game simulation');
 const {
   orbitWorld, orbitStep, short, wrap, cut, spin, setPose, Q, clashAt,
   placeStar, visitStars, survivors, starColors, nearest,
-  duel, initialShape, step, updatePos
+  duel, initialShape, step, updatePos, makeSide, hullPixel, removeStar
 } = vm.runInNewContext(model[1] + `\n({
   orbitWorld, orbitStep, short, wrap, cut, spin, setPose, Q, clashAt,
   placeStar, visitStars, survivors, starColors, nearest,
-  duel, initialShape, step, updatePos
+  duel, initialShape, step, updatePos, makeSide, hullPixel, removeStar
 })`);
 
 const idle = {x: 0, y: 0, z: 0};
@@ -310,4 +310,83 @@ test('Drifting stars collide without a chase. The captured dot travels with its 
   assert.equal(g.stars.get(b.key), b);
   assert.equal(g.units.length, 2);
   assert.equal(g.ledger[0].winner, '微星 820');
+});
+
+
+test('Absorbing the first seed recalculates the contact stats without healing the core', () => {
+  const g = arena(2);
+  const a = g.p, core = a.core;
+  const stats = c => [c.hp, c.max, c.atk, c.def, c.links.length];
+  assert.deepEqual(stats(core), [172, 172, 120, 42, 0]);
+  const before = [a.speed, a.duration + a.recovery];
+  g.e.x = a.x + 1;
+  orbitStep(g, right);
+  assert.equal(g.kills, 1);
+  assert.equal(a.cells.length, 2);
+  assert.equal(a.core, core);
+  assert.deepEqual(stats(core), [125, 172, 180, 32, 1]);
+  assert.deepEqual(stats(a.cells[1]), [82, 82, 134, 11, 1]);
+  assert.ok(a.speed < before[0]);
+  assert.ok(a.duration + a.recovery > before[1]);
+});
+
+test('Only orthogonal attachments modify the central pixel', () => {
+  const curve = [[120, 42], [180, 32], [120, 42], [96, 63], [60, 84]];
+  const arms = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  for (const [count, expected] of curve.entries()) {
+    const shape = initialShape();
+    for (const [x, y] of arms.slice(0, count)) shape.push({x, y, rgb: shape[0].rgb});
+    if (count) shape.push({x: 1, y: 1, rgb: shape[0].rgb});
+    const {core} = makeSide(0, shape, true);
+    assert.deepEqual([core.atk, core.def], expected);
+  }
+});
+
+test('A hash collision between distant tiles cannot hide a hit or erase another point', () => {
+  const g = arena(2);
+  const x = 40, y = 40, slot = (x >> 3) + (y >> 3) * g.slotCols + (1 << 19);
+  const a = {uid: 920, x, y, tint: 1};
+  const b = {uid: 921, x: slot % g.slotCols * 8, y: Math.floor(slot / g.slotCols) * 8, tint: 2};
+  const c = {uid: 922, x: x + 1, y, tint: 3};
+  for (const s of [a, b, c]) placeStar(g, s);
+  for (const s of [a, b, c]) assert.equal(g.stars.get(s.key), s);
+  removeStar(g, b);
+  assert.equal(g.stars.get(b.key), null);
+  assert.equal(g.stars.get(c.key), c);
+  removeStar(g, c);
+  assert.equal(g.stars.get(a.key), a);
+  assert.equal(a.alone, true);
+});
+
+test('Dense and sparse hulls have exact pixel masks throughout a turn', () => {
+  const shape = initialShape();
+  for (let x = 1; x <= 90; x++) shape.push({x, y: 0, rgb: shape[0].rgb});
+  for (const length of [10, 91]) {
+    const a = makeSide(0, shape.slice(0, length), true);
+    a.turn = {from: 0};
+    for (let i = 0; i <= 12; i++) {
+      a.angle = Q * i / 12;
+      setPose(a);
+      for (const c of a.cells) assert.equal(hullPixel(a, c.dx, c.dy), c);
+      assert.equal(!!a.span, length === 10);
+      assert.equal(hullPixel(a, -1, -1), undefined);
+      if (i) assert.equal(hullPixel(a, length - 1, 0), undefined);
+    }
+  }
+});
+
+test('A KO restores only the destroyed pixel, preserving damage on other inherited dots', () => {
+  const g = arena(3);
+  const [a, , b] = g.units;
+  const broken = b.core, damaged = b.cells[1], count = b.cells.length;
+  a.core.hp = 119;
+  a.moving = true;
+  broken.hp = 1;
+  damaged.hp = 17;
+  clashAt(g, a, b, {c: a.core, d: broken, nx: 1, ny: 0});
+  assert.equal(a.cells.length, 1 + count);
+  assert.equal(a.core.hp, 119);
+  assert.ok(a.cells.includes(broken) && a.cells.includes(damaged));
+  assert.equal(broken.hp, broken.max);
+  assert.equal(damaged.hp, 17);
 });
