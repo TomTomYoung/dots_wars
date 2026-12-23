@@ -297,7 +297,7 @@ body.galaxy.pureDots #score,body.galaxy.pureDots #clock,body.galaxy.pureDots #la
 </section>
 <div class="field">
  <div id="plane"><canvas id="game" aria-label="実寸の対戦フィールド"></canvas><canvas id="locator" aria-hidden="true"></canvas></div>
- <div id="score" class="spaceOnly"><span>残り <b id="remaining">411</b> 体</span><span>撃破 <b id="myKO">0</b> 体</span></div>
+ <div id="score" class="spaceOnly"><span>残り <b id="remaining">140,811</b> 体</span><span>撃破 <b id="myKO">0</b> 体</span></div>
  <div id="clock" class="spaceOnly">経過 <b id="elapsed">00:00</b></div>
  <div id="lastBattle" class="spaceOnly"></div>
  <div id="watchBar" class="spaceOnly" hidden><span id="watching"></span><button id="watchExit" class="setting">再挑戦</button></div>
@@ -327,9 +327,10 @@ body.galaxy.pureDots #score,body.galaxy.pureDots #clock,body.galaxy.pureDots #la
 <dialog id="guide">
  <div class="titleLine"><h2>遊び方</h2><button class="close" aria-label="閉じる"><svg viewBox="0 0 24 24"><use href="#closeIcon"/></svg></button></div>
  <div id="skyRules"><p><strong>あなたは画面中央の1ピクセルです。</strong>最初は右キーを押して、すぐ右の「星の種」にぶつかってみてください。自機が移動すると周囲が流れます。位置ガイドを消しても、自機のコアは中央にあります。</p>
- <p>自分も含めて411体の生き残り戦です。星も宇宙船も宇宙人も互いに戦い、相手のドットを奪って成長します。敵のコアを破壊すれば残った体も吸収できます。自分のコアが壊れると敗退。最後の1体になると勝利です。</p>
+ <p>戦場の星はすべて敵です。小さな光点はLv1の「微星」。待機中に体当たりすれば一方的に攻撃できますが、近くの相手を狙って飛び出すこともあります。倒すと1ドット増えます。</p>
+ <p>星も宇宙船も宇宙人も互いに戦い、相手のドットを奪って成長します。敵のコアを破壊すれば残った体も吸収できます。自分のコアが壊れると敗退。最後の1体になると勝利です。</p>
  <p>上部の左が自機、右が一番近い敵の情報です。HPはコアの残り体力です。名前の矢印は正面、距離の横の矢印は敵がいる方向です。上部中央のレーダーでは水色の枠が今見える範囲です。<kbd>M</kbd> または「戦況・地図」で全体を確認できます。</p>
- <p>フィールドは開始時の画面の縦10倍、横10倍で両端がつながります。<kbd>G</kbd> または「位置ガイド」で星空と目印を隠せます。「テストモード」では1対1の連戦や単発対戦ができます。モードを移ると戦闘は一時停止し、戻って再開できます。</p></div>
+ <p>フィールドは開始時の画面の縦10倍、横10倍で両端がつながります。<kbd>G</kbd> または「位置ガイド」で星雲と目印を隠しても、敵の星は残ります。「テストモード」では1対1の連戦や単発対戦ができます。モードを移ると戦闘は一時停止し、戻って再開できます。</p></div>
  <p class="testOnly"><strong>自機は水色の1ピクセルから始まります。</strong> YOUが自機、CPUが相手です。最初の1点が自機のコアです。敵のコアを壊せば勝利。上部のHPはコアの残り体力です。</p>
  <p class="testOnly">位置ガイドの三角がコアの位置を指し、名前の横の矢印が正面を示します。<kbd>G</kbd> または「位置ガイド」で目印を消せます。上部の矢印は常に正面を示します。</p>
 
@@ -351,7 +352,7 @@ body.galaxy.pureDots #score,body.galaxy.pureDots #clock,body.galaxy.pureDots #la
  <div class="titleLine"><h2>戦況・全体マップ</h2><button class="close" aria-label="閉じる"><svg viewBox="0 0 24 24"><use href="#closeIcon"/></svg></button></div>
  <canvas id="atlas" width="1120" height="560"></canvas>
  <div id="geo"></div><div id="summary"></div>
- <p>中央の水色の枠は今見えている範囲です。星は黄・青、宇宙船は赤・紫、宇宙人は緑系の点で表示します。大きな点はLv120以上です。</p>
+ <p>中央の水色の枠は今見えている範囲です。薄い青の小さな点が待機中の微星です。上部の小型レーダーでは待機中の微星を省略します。ほかの星は黄・青、宇宙船は赤・紫、宇宙人は緑系の点で表示します。大きな点はLv120以上です。</p>
  <h3>ドット数の多い上位5体</h3><div id="leading"></div>
  <h3>各地の戦闘記録（最新30件）</h3><div id="events"></div>
  <button class="start" id="closeRecords">閉じる</button>
@@ -683,11 +684,177 @@ function step(g,player,cpu){
  }
  for(let [a] of pair)if(a.turn&&a.turn.t>=a.turn.duration){finishSpin(a);keepIn(a,g)}
 }
+// Each starting view contained 1,150 dim points and 254 brighter stars.
+// Store resting one-pixel enemies by world position. A grid indexes the same
+// objects for drawing and acquisition. No camera-dependent spawning.
+const starsPerView=1150+254;
+const starColors=[
+ [39,76,123],[42,96,151],[55,101,143],[70,87,142],
+ [62,158,223],[79,188,244],[72,211,197],[83,173,206]
+];
+const starInk=starColors.map(rgb=>'rgb('+rgb.join(',')+')');
+const survivors=g=>g.units.length+g.stars.size;
+function starBin(g,x,y){
+ return Math.floor(x*g.sx/g.w)+g.sx*Math.floor(y*g.sy/g.h)
+}
+function visitStars(g,x,y,rx,ry,visit){
+ const i0=Math.floor((x-rx)*g.sx/g.w),j0=Math.floor((y-ry)*g.sy/g.h);
+ const i1=Math.min(i0+g.sx-1,Math.floor((x+rx)*g.sx/g.w));
+ const j1=Math.min(j0+g.sy-1,Math.floor((y+ry)*g.sy/g.h));
+ for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+  let bin=g.starGrid[(i%g.sx+g.sx)%g.sx+g.sx*((j%g.sy+g.sy)%g.sy)];
+  if(!bin)continue;
+  for(const s of bin){
+   const dx=short(s.x-x,g.w),dy=short(s.y-y,g.h);
+   if(Math.abs(dx)<=rx&&Math.abs(dy)<=ry)visit(s,dx,dy)
+  }
+ }
+}
+// A small counting table rejects most empty pixels without a Map lookup.
+// The full coordinate is always checked for hits, including across seams.
+const starMask=(1<<20)-1;
+function placeStar(g,s){
+ const k=s.x+s.y*g.w;
+ g.stars.set(k,s);
+ g.starIndex[k&starMask]++;
+ (g.starGrid[starBin(g,s.x,s.y)]??=new Set()).add(s)
+}
+function removeStar(g,s){
+ const k=s.x+s.y*g.w;
+ g.stars.delete(k);g.starIndex[k&starMask]--;
+ g.starGrid[starBin(g,s.x,s.y)].delete(s)
+}
+function seedStars(g,count){
+ g.stars=new Map();g.starGrid=[];g.starIndex=new Uint16Array(starMask+1);
+ g.sx=Math.max(1,Math.floor(g.w/48));g.sy=Math.max(1,Math.floor(g.h/48));
+ const blocked=new Set(),p=g.p,first=g.units[1];
+ for(let a of g.units)for(let c of a.cells){
+  blocked.add(wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w)
+ }
+ const rnd=g.random;
+ for(let i=0;i<count;i++){
+  // Divide the torus into 10x10 patches centered on the opening view.
+  let tile=Math.floor(i/starsPerView),cx=tile%10,cy=Math.floor(tile/10);
+  let x,y,k,attempts=0;
+  do{
+   // A hidden or extremely narrow window can have too few distinct pixels.
+   if(++attempts>64){k=-1;break}
+   x=wrap(Math.floor((cx+rnd())*g.viewW)-(g.viewW>>1),g.w);
+   y=wrap(Math.floor((cy+rnd())*g.viewH)-(g.viewH>>1),g.h);k=y*g.w+x
+  }while(blocked.has(k)||g.stars.has(k)||
+    (x>=p.x-22&&x<=first.x+20&&Math.abs(y-p.y)<15));
+  if(k===-1)continue;
+  const tint=(i%starsPerView<1150?0:4)+Math.floor(rnd()*4);
+  const s={x,y,uid:i+g.units.length,tint};
+  placeStar(g,s)
+ }
+ g.nextScout=1;
+}
+function nearestStar(g,a,reach){
+ let best=null,min=reach*reach;
+ visitStars(g,a.x,a.y,reach,reach,(s,x,y)=>{
+  const d=x*x+y*y;
+  if(d<min){best=s;min=d}
+ });
+ return best
+}
+function starBody(g,s){
+ if(g.e?.uid===s.uid)return g.e;
+ const q=s.uid%4;
+ const a=makeSide(1,[{x:0,y:0,rgb:starColors[s.tint]}],true);
+ Object.assign(a,{uid:s.uid,kind:'spark',name:'微星 '+s.uid,color:species.spark[1],pace:species.spark[2],
+  x:s.x,y:s.y,q,angle:q*Q,nextLook:0,think:0,phase:s.uid,hand:q%2?1:-1,until:0,
+  k:0,aim:null,cmd:{x:0,y:0,z:0},hitAt:-1,freeze:0,guard:-1,last:null,edge:[],resting:true});
+ setPose(a);return a
+}
+function wakeStar(g,s,target=null){
+ // Transfer this exact star once. Subsequent damage and absorption use the
+ // same contact pipeline as a ship, even if the attacker is another CPU.
+ removeStar(g,s);
+ const a=starBody(g,s);
+ a.resting=false;a.alertAt=g.time+5+g.random()*5;
+ if(target){
+  a.aim=target;a.nextLook=g.time+1.5;
+  const x=short(target.x-a.x,g.w),y=short(target.y-a.y,g.h);
+  a.q=Math.abs(x)>=Math.abs(y)?(x>0?0:2):(y>0?1:3);
+  a.angle=a.q*Q;setPose(a);
+ }
+ g.units.push(a);
+ return a
+}
+function restingHit(g,a){
+ if(!g.stars.size)return null;
+ for(const c of a.cells){
+  const k=wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w;
+  if(!g.starIndex[k&starMask])continue;
+  const s=g.stars.get(k);
+  if(s)return {c,s}
+ }
+ return null
+}
+// Normal movement resolves the first contact as a battle. A completed turn
+// or weld can place several *other* stars inside the new hull. Push only
+// those stars to the nearest open edge, keeping their IDs and HP.
+function displaceStars(g,a){
+ if(!g.stars.size)return;
+ function vacant(x,y){
+  if(g.stars.has(y*g.w+x))return false;
+  for(const b of g.units){
+   if(!b.cells.length)continue;
+   const dx=short(x-b.x,g.w),dy=short(y-b.y,g.h);
+   if(Math.abs(dx)<=b.bound&&Math.abs(dy)<=b.bound&&footprint(b).has(dy*PACK+dx))return false
+  }
+  return true
+ }
+ for(const c of a.cells){
+  const k=wrap(a.x+c.dx,g.w)+wrap(a.y+c.dy,g.h)*g.w;
+  if(!g.starIndex[k&starMask])continue;
+  const s=g.stars.get(k);if(!s)continue;
+  search:for(let d=1;d<=Math.max(g.w,g.h);d++)for(const [u,v] of dirs){
+   const x=(s.x+u*d+g.w)%g.w,y=(s.y+v*d+g.h)%g.h;
+   if(!vacant(x,y))continue;
+   removeStar(g,s);s.x=x;s.y=y;placeStar(g,s);
+   if(g.e?.uid===s.uid){g.e.x=x;g.e.y=y}
+   break search
+  }
+ }
+}
+function stirStars(g){
+ if(!g.stars.size)return;
+ // Ambush nearby bodies regardless of the camera. Phase the launches to
+ // avoid every star in a swarm leaving its post on the very same tick.
+ const n=g.units.length;
+ for(let i=0;i<n;i++){
+  const a=g.units[i];
+  if(g.time<a.alertAt)continue;
+  a.alertAt=g.time+4+g.random()*5;
+  if((g.units.length>620&&a.id)||a.near<10||a.freeze>0)continue;
+  let s=nearestStar(g,a,Math.min(95,a.bound+42));
+  if(s)wakeStar(g,s,a)
+ }
+ if(g.time>=g.nextScout||n<2){
+  // Independent scouts can raid sleeping stars even in empty sectors.
+  g.nextScout=g.time+.35;
+  if(g.units.length>600)return;
+  const sector={x:Math.floor(g.random()*g.w),y:Math.floor(g.random()*g.h)};
+  const seed=nearestStar(g,sector,80)||g.stars.values().next().value;
+  if(!seed)return;
+  const a=wakeStar(g,seed);
+  const next=nearestStar(g,a,70);
+  if(next){
+   const b=wakeStar(g,next,a);
+   a.aim=b;a.nextLook=g.time+1.5;
+   a.q=(b.q+2)%4;a.angle=a.q*Q;setPose(a)
+  }
+  if(n<2&&g.stars.size&&g.units.length<2)wakeStar(g,g.stars.values().next().value)
+ }
+}
 // Space arena. Distances are integer screen pixels. Opposite edges join.
 const wrap=(x,n)=>x<0?x+n:x>=n?x-n:x;
 const short=(x,n)=>x>n/2?x-n:x< -n/2?x+n:x;
 const PACK=65536;
 const species={
+ spark:['微星','#8bbcff',.93],
  mote:['星の種','#ffe496',.49],ice:['彗星','#9fcaff',1.22],sun:['恒星','#ffc070',.32],ring:['環の星','#f3b363',.48],
  lance:['突撃艇','#ff7c9e',1.19],wing:['戦闘艦','#ff959d',.93],saucer:['円盤船','#aa9aff',1.03],
  ray:['エイ星人','#93fbb4',.91],jelly:['クラゲ星人','#78f4cf',.83],bug:['甲殻星人','#bfef69',.88]
@@ -737,7 +904,7 @@ function hull(type,size,random){
  }
  return cells
 }
-function orbitWorld(w,h,emit=()=>{},seed=(Math.random()*4294967296)>>>0){
+function orbitWorld(w,h,emit=()=>{},seed=(Math.random()*4294967296)>>>0,starCount=100*starsPerView){
  let state=seed>>>0;
  const rnd=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};
  const g={space:true,seed,random:rnd,notify:emit,w:10*w,h:10*h,viewW:w,viewH:h,base:w,
@@ -783,7 +950,9 @@ function orbitWorld(w,h,emit=()=>{},seed=(Math.random()*4294967296)>>>0){
    spawn(kind,size,x,y,Math.floor(rnd()*4))
   }
  }
- g.total=g.units.length;g.mass=g.units.reduce((s,a)=>s+a.cells.length,0);
+ for(let a of g.units)a.alertAt=a.id?1.4+rnd()*6:5;
+ seedStars(g,starCount);
+ g.total=survivors(g);g.mass=g.units.reduce((s,a)=>s+a.cells.length,g.stars.size);
  g.e=g.units[1];g.focus=g.p;g.leader=g.units.reduce((a,b)=>a.cells.length>b.cells.length?a:b);
  g.buckets=new Map();g.allHits=0;
  return g
@@ -860,6 +1029,16 @@ function nearest(g,a,weighted=false){
    if(a.kind==='ray'||a.kind==='lance')w*=clamp((b.cells.length/a.cells.length)**.1,.65,1.5)
   }
   if(w<val){val=w;best=b}
+ }
+ if(!weighted&&g.stars.size){
+  const range=Math.min(Math.hypot(g.w,g.h),val+a.bound);
+  let r=Math.min(60,range);
+  while(r>0){
+   const s=nearestStar(g,a,r);
+   if(s)return starBody(g,s);
+   if(r===range)break;
+   r=Math.min(r*2,range)
+  }
  }
  return best
 }
@@ -960,7 +1139,7 @@ function settle(g,a,nx,ny){
  let x=a.x,y=a.y;
  function vacant(){
   for(let b of g.units)if(a!==b&&b.cells.length&&meets(g,a,b))return false;
-  return true
+  displaceStars(g,a);return true
  }
  if(vacant())return;
  for(let n=1;n<Math.max(g.w,g.h);n++){
@@ -988,7 +1167,7 @@ function clashAt(g,a,b,h){
   g.peak=Math.max(g.peak,g.p.cells.length);
   g.leaderChanged=true
  }
- if(sa||sb||lostA.length||lostB.length){
+ if(sa||sb||lostA.length||lostB.length||h.woke){
   setPose(a);setPose(b);settle(g,a,-nx,-ny);settle(g,b,nx,ny);
   // Recompute contacts around both altered bodies for subsequent movers.
   for(let f of [a,b])if(f.cells.length)for(let u of g.units){
@@ -1023,7 +1202,7 @@ function clashAt(g,a,b,h){
     x:fallen.x,y:fallen.y,player:!a.id||!b.id});
   if(g.ledger.length>30)g.ledger.pop();
   g.dirty=true;
-  if((!a.id||!b.id)&&!g.p.cells.length&&!g.watching&&!g.over){g.death=mutual?null:victor;g.rank=g.units.reduce((n,u)=>n+!!u.cells.length,1)}
+  if((!a.id||!b.id)&&!g.p.cells.length&&!g.watching&&!g.over){g.death=mutual?null:victor;g.rank=g.units.reduce((n,u)=>n+!!u.cells.length,1+g.stars.size)}
  }
 }
 function moveOne(g,a,dx,dy,angle=a.angle){
@@ -1043,6 +1222,17 @@ function moveOne(g,a,dx,dy,angle=a.angle){
   }
   clashAt(g,a,b,h);return true
  }
+ const hit=restingHit(g,a);
+ if(hit){
+  const {c,s}=hit;
+  a.x=ox;a.y=oy;
+  if(angle!==oa){a.angle=oa;setPose(a)}
+  if(!a.moving&&!a.turn)return true;
+  const vx=short(s.x-a.x-c.dx,g.w),vy=short(s.y-a.y-c.dy,g.h);
+  const nx=Math.abs(vx)>=Math.abs(vy)?Math.sign(vx):0,ny=nx?0:Math.sign(vy);
+  const b=wakeStar(g,s);
+  clashAt(g,a,b,{c,d:b.core,nx,ny,woke:true});return true
+ }
  return false
 }
 function advanceUnit(g,a){
@@ -1056,7 +1246,7 @@ function advanceUnit(g,a){
   if(z.t>=z.duration){finishSpin(a);setPose(a)}
  }
  let {mx,my}=a;
- if(!a.edge.length){a.x=wrap(a.x+mx,g.w);a.y=wrap(a.y+my,g.h);return}
+ if(!a.edge.length&&!g.stars.size){a.x=wrap(a.x+mx,g.w);a.y=wrap(a.y+my,g.h);return}
  let n=Math.max(Math.abs(mx),Math.abs(my)),x=0,y=0;
  for(let i=1;i<=n;i++){
   let u=Math.round(mx*i/n),v=Math.round(my*i/n);
@@ -1068,12 +1258,14 @@ function advanceUnit(g,a){
 function orbitStep(g,input){
  if(g.over)return;
  g.time+=orbitDt;g.frame++;
+ stirStars(g);
  neighbors(g);
  for(let a of g.units)prepareMotion(g,a,a.id?fly(g,a):input);
  for(let i=0,n=g.units.length;i<n;i++)advanceUnit(g,g.units[(i+g.frame)%n]);
  if(g.dirty){
   g.units=g.units.filter(u=>u.cells.length);g.dirty=false;
  }
+ if(g.units.length<2&&g.stars.size)stirStars(g);
  if(g.leaderChanged){
   g.leaderChanged=false;
   g.leader=g.units.reduce((best,u)=>!best||u.cells.length>best.cells.length?u:best,null);
@@ -1082,8 +1274,8 @@ function orbitStep(g,input){
   g.focus=g.focus.last?.cells.length?g.focus.last:g.leader||g.p;
   g.e=nearest(g,g.focus);
  }
- if(g.units.length<=1||(!g.p.cells.length&&!g.watching)){
-  g.over=g.p.cells.length?'win':g.watching?'watched':g.units.length?'lose':'draw';
+ if(survivors(g)<=1||(!g.p.cells.length&&!g.watching)){
+  g.over=g.p.cells.length?'win':g.watching?'watched':survivors(g)?'lose':'draw';
   g.notify('end',{result:g.over});return;
  }
  if(!g.e?.cells.length||g.e===g.focus||g.frame%6===0)g.e=nearest(g,g.focus);
@@ -1399,7 +1591,7 @@ function inspectCell(pick){
 }
 
 // A low-resolution, seamless nebula scrolls behind the actual 1:1 playing surface.
-let dust=null,starCloud=[];
+let dust=null;
 function skyLayer(){
  if(dust)return;
  dust=document.createElement('canvas');
@@ -1426,31 +1618,18 @@ function skyLayer(){
   im.data[k]=2+q*(12+41*a);im.data[k+1]=4+q*(14+21*(1-a));im.data[k+2]=14+q*(69+21*a);im.data[k+3]=255;
  }
  c.putImageData(im,0,0);
- for(let i=0;i<1150;i++){
-  let x=Math.floor(512*rand()),y=Math.floor(256*rand());
-  rect(c,x,y,1,1,i%5===0?'#7e8dec38':'#e2e2ff17')
- }
- starCloud=Array.from({length:254},()=>[rand(),rand(),rand()]);
+
 }
 function skyOutside(){
  skyLayer();let c=initCanvas($('sky'),Math.ceil(innerWidth/2),Math.ceil(innerHeight/2)),w=c.canvas.width,h=c.canvas.height;
  c.drawImage(dust,0,0,w,h);rect(c,0,0,w,h,'#01041270');
- for(let [u,v,t] of starCloud){
-  let x=Math.floor(u*w),y=Math.floor(v*h);
-  rect(c,x,y,1,1,t>.9?'#8daaffaa':'#5c70ab6a')
- }
  roundLight(c,w*.03,h*.7,h*.53,'#1b22883d');roundLight(c,w*.98,h*.17,h*.48,'#45258335')
 }
 function skyField(c,g,cam){
  const w=g.viewW,h=g.viewH;
  let ox=Math.round((short(cam.x-g.w/2,g.w))*w/g.w),oy=Math.round((short(cam.y-g.h/2,g.h))*h/g.h);
  for(let i=ox>0?0:-1;i<=(ox>0?1:0);i++)for(let j=oy>0?0:-1;j<=(oy>0?1:0);j++)c.drawImage(dust,i*w-ox,j*h-oy,w,h);
- for(let i=0;i<starCloud.length;i++){
-  let [u,v,t]=starCloud[i],k=2+(i%3)*2;
-  let x=Math.floor(((u-cam.x*k/g.w+7)%1)*w),y=Math.floor(((v-cam.y*k/g.h+7)%1)*h);
-  if(t>.969){rect(c,x-2,y,5,1,'#6e8ccb85');rect(c,x,y-2,1,5,'#708ce185')}
-  rect(c,x,y,1,1,t>.92?'#93a1c7':t>.5?'#516192':'#302a5b')
- }
+
 }
 function onScreen(g,a,cam=g.focus){
  let x=short(a.x-cam.x,g.w)+Math.floor(g.viewW/2),y=short(a.y-cam.y,g.h)+Math.floor(g.viewH/2);
@@ -1463,6 +1642,14 @@ function tag(g,a,x,y,boxes,important){
  let near=player||a===g.e;
  let size=Math.max(10,Math.min(14,(w/d)*.012)),sy=player||y>h*.77?-1:1;
  if(!player&&Math.abs(x-w/2)<94*d&&Math.abs(y-h/2)<90*d)sy=1;
+ if(!player&&near&&a.kind==='spark'&&Math.hypot(x-w/2,y-h/2)<48*d){
+  // Keep a one-pixel target near YOU clear of its own nameplate.
+  const s=Math.max(3,Math.round(4*d));
+  for(let k of [-1,1]){
+   rect(c,x+k*s,y,-k*2,1,col);rect(c,x,y+k*s,1,-k*2,col)
+  }
+  return
+ }
  if(mode==='ready'&&a!==g.focus&&w/d<560){
   if(a.uid===1)sy=-1;
   else return
@@ -1497,7 +1684,17 @@ function renderOrbit(g){
  let c=scene,w=g.viewW,h=g.viewH,cam=g.focus,d=density;
  markers.clearRect(0,0,w,h);
  if(guides)skyField(c,g,cam);else rect(c,0,0,w,h,'#000');
+ // Resting enemies are drawn from the collision grid. The nebula alone
+ // scrolls at a different speed. Stars stay in world space with guides off.
+ const mx=w>>1,my=h>>1;
+ visitStars(g,cam.x,cam.y,Math.ceil(w/2),Math.ceil(h/2),(s,dx,dy)=>{
+  c.fillStyle=starInk[s.tint];c.fillRect(mx+dx,my+dy,1,1)
+ });
  const visible=[],labels=[];
+ if(g.e?.resting){
+  const {x,y}=onScreen(g,g.e,cam);
+  if(x>=0&&y>=0&&x<w&&y<h)visible.push({a:g.e,x,y,weight:-1})
+ }
  for(let a of g.units){
   let {x,y}=onScreen(g,a,cam);
   if(x< -a.bound||x>=w+a.bound||y< -a.bound||y>=h+a.bound)continue;
@@ -1511,6 +1708,7 @@ function renderOrbit(g){
   for(let {a,x,y,weight} of visible){
    let offTitle=!idle||Math.abs(x-w/2)>w*.235;
    if(idle&&weight>0&&!offTitle)continue;
+   if(a.kind==='spark'&&a.cells.length===1&&weight>0&&a.hitAt<g.time-.28)continue;
    tag(g,a,x,y,labels,labels.length<maxLabels&&weight>0);
    if(g.time-a.hitAt<.28&&a.hitAt>=0){
     const t=(g.time-a.hitAt)/.28;
@@ -1542,6 +1740,15 @@ function plotRadar(el,g,large=false){
   rect(c,Math.round(i*w/10),0,1,h,'#465f983f');rect(c,0,Math.round(i*h/10),w,1,'#465f983f')
  }
  let cam=g.focus,scale=large?2.6:1;
+ if(large){
+  // The small radar stays legible by showing moving threats. On the full
+  // map every resting star is also present, as a dim one-pixel blue dot.
+  c.fillStyle='#2e4e72';
+  for(let s of g.stars.values()){
+   const x=(.5+short(s.x-cam.x,g.w)/g.w)*w,y=(.5+short(s.y-cam.y,g.h)/g.h)*h;
+   c.fillRect(Math.floor(x)%w,Math.floor(y)%h,1,1)
+  }
+ }
  for(let a of g.units)if(a!==cam){
   let x=Math.round((.5+short(a.x-cam.x,g.w)/g.w)*w),y=Math.round((.5+short(a.y-cam.y,g.h)/g.h)*h);
   let s=Math.round(scale*(a.cells.length>=120?3:a.cells.length>10?2:1));
@@ -1781,7 +1988,7 @@ function logLine(e){
 function renderRecords(){
  const g=game;
  plotRadar($('atlas'),g,true);
- $('geo').textContent=g.w.toLocaleString()+' × '+g.h.toLocaleString()+' px　／　残り '+g.units.length+' 体';
+ $('geo').textContent=g.w.toLocaleString()+' × '+g.h.toLocaleString()+' px　／　残り '+survivors(g).toLocaleString()+' 体（待機中の微星 '+g.stars.size.toLocaleString()+' 体）';
  $('summary').textContent='敵同士の撃破 '+g.cpuKills+'　　自分の撃破 '+g.kills+'　　経過 '+stamp(g.time);
  $('leading').replaceChildren();
  for(let a of [...g.units].sort((a,b)=>b.cells.length-a.cells.length).slice(0,5)){
@@ -1803,8 +2010,8 @@ function skyHud(){
  let g=game,a=g.focus,b=g.e;
  if(!b||b===a||!b.cells.length)b=g.units.find(o=>o!==a)||null;
  const t=huds[0],u=huds[1];
- setText($('remaining'),g.units.length);setText($('myKO'),g.kills);setText($('elapsed'),stamp(g.time));
- setText($('trackLabel'),g.over==='lose'&&g.death?'撃破した相手':'最も近い敵');
+ setText($('remaining'),survivors(g).toLocaleString());setText($('myKO'),g.kills);setText($('elapsed'),stamp(g.time));
+ setText($('trackLabel'),g.over==='lose'&&g.death?'撃破した相手':b?.resting?'待機中':'最も近い敵');
  if(b&&a){
   if(b!==lastTarget){messages[1]='';lastTarget=b}
   $('targetName').style.color=b.color;
@@ -1821,7 +2028,7 @@ function skyHud(){
   let pct=max?100*hp/max:0;
   v.fill.style.width=pct+'%';
   v.spin.style.width=(side?100-100*side.cd/side.cdMax:0)+'%';
-  setText(v.ready,!side?'':side.cd>0?side.cd.toFixed(1)+'s':'READY');
+  setText(v.ready,!side?'':side.resting?'—':side.cd>0?side.cd.toFixed(1)+'s':'READY');
   setText(v.message,expire[v===t?0:1]>clock?messages[v===t?0:1]:'')
  }
  if(g.watching){
@@ -1831,14 +2038,14 @@ function skyHud(){
  $('watchBar').hidden=!g.watching||mode!=='play';
  const last=g.ledger.find(e=>e.player&&g.time-e.time<1.85)||g.ledger[0];
  if(!last||last!==lastLog&&(!lastLog||last.player||g.time>=nextLog)){
-  lastLog=last;nextLog=g.time+1.85;setText($('lastBattle'),last?logLine(last):'全周がつながる宇宙　｜　1ドット＝1ピクセル')
+  lastLog=last;nextLog=g.time+1.85;setText($('lastBattle'),last?logLine(last):'星はすべて敵　｜　1ドット＝1ピクセル')
  }
  if(radarFrame<0||Math.abs(g.frame-radarFrame)>=5||mode!=='play'){
   plotRadar($('map'),g);radarFrame=g.frame
  }
 }
 function showIntro(){
- show('STAR BRAWL','<strong>中央の1点があなた。</strong>右の星の種に体当たりしよう。<br><small>敵同士も吸収し合う。最後の1体まで生き残れ！</small>','宇宙戦スタート');
+ show('STAR BRAWL','<strong>中央の1点があなた。</strong>右の星の種に体当たりしよう。<br><small>小さな星もすべて敵。倒して吸収しよう！</small>','宇宙戦スタート');
 }
 function startSpace(){
  game=orbitWorld(screenDots.width,screenDots.height,feedback);
@@ -1850,10 +2057,10 @@ function skyResult(){
  let titleText=win?'VICTORY':lost?'DEFEAT':spectated?'GAME OVER':'DRAW';
  let result=win?'最後の1体になった！':lost?(g.death?g.death.name+' に吸収された':'相打ちでコアを失った'):spectated?(g.units.length?'勝者　'+g.units[0].name:'全員が消滅した'):'全員が消滅した';
  result+='<br><small>'+(g.rank?g.rank+' 位　':'')+'最高 Lv.'+g.peak+'　撃破 '+g.kills+'　'+stamp(g.time)+'</small>';
- show(titleText,result,'もう一度',lost&&g.units.length>1?'敵同士の戦いを観戦':'',win?ice:lost?rose:cream);
+ show(titleText,result,'もう一度',lost&&survivors(g)>1?'敵同士の戦いを観戦':'',win?ice:lost?rose:cream);
 }
 function resumeWatching(){
- if(!game.space||game.units.length<2)return;
+ if(!game.space||survivors(game)<2)return;
  game.focus=game.death?.cells.length?game.death:game.leader;
  game.watching=true;game.over=null;game.e=nearest(game,game.focus);
  label($('player').querySelector('.name canvas'),'VIEW',ice);

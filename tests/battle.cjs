@@ -9,16 +9,18 @@ const model = page.match(/<script>([\s\S]*?)\/\/ Browser interface/);
 assert.ok(model, 'Missing game simulation');
 const {
   orbitWorld, orbitStep, short, wrap, cut, spin, setPose, Q, clashAt,
+  placeStar, visitStars, survivors, starColors, nearest,
   duel, initialShape, step, updatePos
 } = vm.runInNewContext(model[1] + `\n({
   orbitWorld, orbitStep, short, wrap, cut, spin, setPose, Q, clashAt,
+  placeStar, visitStars, survivors, starColors, nearest,
   duel, initialShape, step, updatePos
 })`);
 
 const idle = {x: 0, y: 0, z: 0};
 const right = {x: 1, y: 0, z: 0};
-function arena(count = 411) {
-  const g = orbitWorld(1052, 525, () => {}, 7761);
+function arena(count = 411, stars = 0) {
+  const g = orbitWorld(1052, 525, () => {}, 7761, stars);
   assert.equal(g.units.length, 411);
   g.units.length = count;
   return g;
@@ -32,6 +34,7 @@ function verifyBodies(g) {
     for (const c of a.cells) {
       assert.ok(c.hp > 0 && c.hp <= c.max);
       const pixel = wrap(a.x + c.dx, g.w) + g.w * wrap(a.y + c.dy, g.h);
+      assert.ok(!g.stars.has(pixel), 'Body covers a resting star');
       assert.ok(!occupied.has(pixel), 'Overlapping pixel on ' + a.name);
       occupied.add(pixel);
     }
@@ -39,7 +42,16 @@ function verifyBodies(g) {
 }
 
 test('Space starts at 1 px. Offscreen opponents attack and absorb each other', () => {
-  const g = arena();
+  const g = orbitWorld(1052, 525, () => {}, 7761);
+  assert.equal(g.total, 140811);
+  assert.equal(g.stars.size, 140400);
+  const initial = [];
+  visitStars(g, g.p.x, g.p.y, g.viewW / 2, g.viewH / 2, (s, dx, dy) => {
+    const x = (g.viewW >> 1) + dx, y = (g.viewH >> 1) + dy;
+    if (x >= 0 && x < g.viewW && y >= 0 && y < g.viewH) initial.push(s);
+  });
+  assert.equal(initial.length, 1404);
+  for (const s of initial) assert.equal(g.stars.get(s.y * g.w + s.x), s);
   assert.equal(g.w, g.viewW * 10);
   assert.equal(g.h, g.viewH * 10);
   assert.equal(g.p.cells.length, 1);
@@ -56,6 +68,9 @@ test('Space starts at 1 px. Offscreen opponents attack and absorb each other', (
   assert.ok(offscreen && g.cpuKills > 0 && g.cpuGains > 0);
   assert.equal(g.p.cells.length, 2);
   assert.equal(g.kills, 1);
+  assert.ok(g.units.some(a => a.kind === 'spark' && a.moving));
+  assert.ok(g.ledger.some(e => !e.player && /微星/.test(e.winner + e.loser)));
+  assert.equal(survivors(g), g.total - g.kills - g.cpuKills);
   verifyBodies(g);
 });
 
@@ -130,4 +145,95 @@ test('Test Mode keeps the Lv.10 hammer, including its detachable nine-pixel bran
     assert.equal(g.e.cells.length, core ? 0 : 1);
     assert.equal(g.over, core ? 'win' : null);
   }
+});
+
+
+test('Every star color uses one real pixel. A frontal hit transfers it exactly once', () => {
+  for (let i = 0; i < starColors.length; i++) {
+    const g = arena(2);
+    const p = g.p;
+    const rgb = starColors[i];
+    const x = p.x + p.cells.length;
+    const s = {uid: 800 + i, x, y: p.y, tint: i};
+    placeStar(g, s);
+    assert.equal(nearest(g, p).uid, s.uid);
+    orbitStep(g, right);
+    assert.equal(g.stars.size, 0);
+    assert.equal(g.kills, 1);
+    assert.equal(p.cells.length, 2);
+    assert.equal(p.cells.at(-1).rgb, rgb);
+    assert.equal(p.cells.at(-1).hp, rgb[0]);
+    assert.equal(g.ledger[0].amount, 1);
+    assert.equal(g.ledger[0].loser, '微星 ' + s.uid);
+    assert.equal(survivors(g), 2);
+    verifyBodies(g);
+  }
+});
+
+test('A star survives a rear hit, wakes up and can defeat the player', () => {
+  const g = arena(2);
+  const p = g.p;
+  p.x = 0;
+  const s = {uid: 929, x: g.w - 1, y: p.y, tint: 6};
+  placeStar(g, s);
+  g.e = nearest(g, p);
+  const star = g.e;
+  assert.equal(star.resting, true);
+  orbitStep(g, {x: -1, y: 0, z: 0});
+  assert.equal(g.stars.size, 0);
+  assert.ok(g.units.includes(star));
+  assert.equal(star.core.hp, star.core.max);
+  assert.equal(star.resting, false);
+  p.core.hp = 1;
+  for (let t = 0; t < 240 && !g.over; t++) orbitStep(g, idle);
+  assert.equal(g.over, 'lose');
+  assert.equal(g.death, star);
+  assert.equal(star.cells.length, 2);
+});
+
+test('Two stars can fight and grow independently on the other side of the map', () => {
+  const g = arena(2);
+  const s = {uid: 700, x: 13, y: 9, tint: 0};
+  const t = {uid: 701, x: 10, y: 9, tint: 6};
+  placeStar(g, s);
+  placeStar(g, t);
+  g.nextScout = 0;
+  for (let i = 0; i < 30 && !g.cpuKills; i++) orbitStep(g, idle);
+  const hunter = g.units.find(a => a.uid === t.uid);
+  assert.equal(hunter.cells.length, 2);
+  assert.equal(g.cpuKills, 1);
+  assert.equal(hunter.k, 1);
+  assert.equal(g.stars.size, 0);
+  assert.equal(g.ledger[0].winner, '微星 701');
+  assert.equal(g.ledger[0].loser, '微星 700');
+});
+
+test('A surviving star keeps the match running when all other ships are gone', () => {
+  const g = arena(2);
+  g.e.x = g.p.x + 1;
+  placeStar(g, {uid: 801, x: g.p.x + 35, y: g.p.y, tint: 5});
+  orbitStep(g, right);
+  assert.equal(survivors(g), 2);
+  assert.equal(g.over, null);
+  assert.ok(g.units.some(a => a.uid === 801));
+});
+
+test('Rotation sweeps up a resting star only when a real pixel reaches it', () => {
+  const g = arena(2);
+  const p = g.p;
+  // Pick up the first star with a head-on hit, leaving an arm one pixel long.
+  placeStar(g, {uid: 910, x: p.x + 1, y: p.y, tint: 6});
+  orbitStep(g, right);
+  assert.equal(p.cells.length, 2);
+  p.freeze = p.stun = p.ix = p.iy = 0;
+  placeStar(g, {uid: 911, x: p.x, y: p.y + 1, tint: 0});
+  placeStar(g, {uid: 912, x: p.x, y: p.y - 1, tint: 0});
+  orbitStep(g, {...idle, z: 1});
+  for (let i = 0; i < 20; i++) orbitStep(g, idle);
+  assert.equal(g.kills, 2);
+  assert.equal(p.cells.length, 3);
+  assert.equal(g.ledger[0].loser, '微星 911');
+  assert.equal(g.stars.size, 1);
+  assert.equal(g.stars.values().next().value.uid, 912);
+  verifyBodies(g);
 });
