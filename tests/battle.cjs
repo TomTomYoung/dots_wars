@@ -152,12 +152,14 @@ test('Test Mode keeps the Lv.10 hammer, including its detachable nine-pixel bran
     g.e.y = core ? 8 : 9;
     g.p.q = core ? 2 : 1;
     g.p.angle = g.p.q * Q;
+    g.p.core.hp = 25;
     if (core) g.e.core.hp = 1;
     updatePos(g.p);
     updatePos(g.e);
     step(g, core ? {x: -1, y: 0, z: 0} : {x: 0, y: 1, z: 0}, idle);
     assert.equal(g.p.cells.length, core ? 11 : 10);
     assert.equal(g.e.cells.length, core ? 0 : 1);
+    assert.equal(g.p.core.hp, core ? 25 + Math.floor(g.e.core.max / 2) : 25);
     assert.equal(g.over, core ? 'win' : null);
   }
 });
@@ -281,7 +283,8 @@ test('A drifting star hits an idle ship unopposed. Both take damage head-on', ()
     placeStar(g, {uid: 810, x: p.x + 1, y: p.y, q: 2, tint: 6, delay: 1});
     const defenseAtContact = p.core.def;
     orbitStep(g, input);
-    assert.equal(p.core.hp, p.core.max - 106 + defenseAtContact);
+    const recovery = input === right ? Math.floor(starColors[6][0] / 2) : 0;
+    assert.equal(p.core.hp, p.core.max - 106 + defenseAtContact + recovery);
     assert.equal(g.kills, input === idle ? 0 : 1);
     assert.equal(p.cells.length, input === idle ? 1 : 2);
     verifyBodies(g);
@@ -313,7 +316,7 @@ test('Drifting stars collide without a chase. The captured dot travels with its 
 });
 
 
-test('Absorbing the first seed recalculates the contact stats without healing the core', () => {
+test('The first seed deals 47 damage before restoring 41 HP on knockout', () => {
   const g = arena(2);
   const a = g.p, core = a.core;
   const stats = c => [c.hp, c.max, c.atk, c.def, c.links.length];
@@ -324,7 +327,7 @@ test('Absorbing the first seed recalculates the contact stats without healing th
   assert.equal(g.kills, 1);
   assert.equal(a.cells.length, 2);
   assert.equal(a.core, core);
-  assert.deepEqual(stats(core), [125, 172, 180, 32, 1]);
+  assert.deepEqual(stats(core), [166, 172, 180, 32, 1]);
   assert.deepEqual(stats(a.cells[1]), [82, 82, 134, 11, 1]);
   assert.ok(a.speed < before[0]);
   assert.ok(a.duration + a.recovery > before[1]);
@@ -375,18 +378,54 @@ test('Dense and sparse hulls have exact pixel masks throughout a turn', () => {
   }
 });
 
-test('A KO restores only the destroyed pixel, preserving damage on other inherited dots', () => {
+test('A KO uses half of the enemy core maximum, preserving damage on other inherited dots', () => {
   const g = arena(3);
   const [a, , b] = g.units;
   const broken = b.core, damaged = b.cells[1], count = b.cells.length;
-  a.core.hp = 119;
+  a.core.hp = 20;
   a.moving = true;
   broken.hp = 1;
   damaged.hp = 17;
   clashAt(g, a, b, {c: a.core, d: broken, nx: 1, ny: 0});
   assert.equal(a.cells.length, 1 + count);
-  assert.equal(a.core.hp, 119);
+  assert.equal(broken.max, 251);
+  assert.equal(a.core.hp, 145);
   assert.ok(a.cells.includes(broken) && a.cells.includes(damaged));
   assert.equal(broken.hp, broken.max);
   assert.equal(damaged.hp, 17);
+});
+
+test('When the enemy moves first, recovery and the displayed gain stop at the player maximum', () => {
+  const g = arena(2), {p, e} = g;
+  const gains = [];
+  g.notify = (type, value) => { if (type === 'gain') gains.push(value.healed); };
+  p.core.hp = p.core.max - 6;
+  p.moving = true;
+  clashAt(g, e, p, {c: e.core, d: p.core, nx: -1, ny: 0});
+  assert.equal(g.kills, 1);
+  assert.equal(p.core.hp, p.core.max);
+  assert.deepEqual(gains, [6]);
+});
+
+test('Breaking a hull pixel does not heal the player', () => {
+  const g = arena(3), [p, , b] = g.units;
+  p.core.hp = 55;
+  p.moving = true;
+  const tip = b.cells.find(c => c !== b.core && c.links.length === 1);
+  tip.hp = 1;
+  clashAt(g, p, b, {c: p.core, d: tip, nx: 1, ny: 0});
+  assert.ok(p.cells.includes(tip));
+  assert.equal(g.kills, 0);
+  assert.equal(p.core.hp, 55);
+});
+
+test('Mutual core destruction never heals or revives the player', () => {
+  const g = arena(2), {p, e} = g;
+  p.core.hp = e.core.hp = 1;
+  p.moving = e.moving = true;
+  clashAt(g, p, e, {c: p.core, d: e.core, nx: 1, ny: 0});
+  assert.equal(p.cells.length, 0);
+  assert.equal(e.cells.length, 0);
+  assert.ok(p.core.hp <= 0);
+  assert.equal(g.kills, 0);
 });
