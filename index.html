@@ -327,6 +327,7 @@ body.galaxy.pureDots #score,body.galaxy.pureDots #clock,body.galaxy.pureDots #la
 <dialog id="guide">
  <div class="titleLine"><h2>遊び方</h2><button class="close" aria-label="閉じる"><svg viewBox="0 0 24 24"><use href="#closeIcon"/></svg></button></div>
  <div id="skyRules"><p><strong>あなたは画面中央の1ピクセルです。</strong>最初は右キーを押して、右から近づく「星の種」にぶつかってみてください。自機が移動すると周囲が流れます。位置ガイドを消しても、自機のコアは中央にあります。</p>
+ <p>Lv12以下の間は、吹き出しの中に自機と周囲を約10倍で表示します。水色の輪郭が自機、YOUの矢印が正面です。<kbd>G</kbd> または「位置ガイド」で拡大鏡も隠せます。</p>
  <p>戦場の星はすべて敵です。小さな光点はLv1の「微星」。それぞれの速さと方向で漂い、近くの相手を追うこともあります。止まっていても向こうからぶつかってくるので、正面を向けて迎え撃つか、回転で巻き込みましょう。</p>
  <p>星も宇宙船も宇宙人も互いに戦い、相手のドットを奪って成長します。敵のコアを破壊すれば残った体も吸収できます。自分のコアが壊れると敗退。最後の1体になると勝利です。</p>
  <p>上部の左が自機、右が一番近い敵の情報です。HPはコアの残り体力です。名前の矢印は正面、距離の横の矢印は敵がいる方向です。上部中央のレーダーでは水色の枠が今見える範囲です。<kbd>M</kbd> または「戦況・地図」で全体を確認できます。</p>
@@ -1843,7 +1844,7 @@ function guideToggle(){
  draw()
 }
 $('markers').onclick=guideToggle;
-// Only the paused instruction sheet contains enlarged diagrams.
+// Enlarged teaching diagrams on the paused instruction sheet.
 function tile(c,x,y,w,obj,team,core){
  if(w<3){rect(c,x-w/2,y-w/2,w,w,'rgb('+obj.hp+','+obj.rgb[1]+','+obj.rgb[2]+')');return}
  rect(c,x-w/2+1,y-w/2+1,w-2,w-2,'rgb('+obj.hp+','+obj.rgb[1]+','+obj.rgb[2]+')');
@@ -1937,7 +1938,7 @@ function onScreen(g,a,cam=g.focus){
  return {x,y}
 }
 function compass(x,y){return ['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(y,x)/(PI/4))+8)%8]}
-function tag(g,a,x,y,boxes,important,visible){
+function tag(g,a,x,y,boxes,important,visible,loupe){
  const c=markers,d=density,w=g.viewW,h=g.viewH,player=a===g.focus;
  let col=a.color;
  let near=player||a===g.e;
@@ -1960,7 +1961,7 @@ function tag(g,a,x,y,boxes,important,visible){
  c.save();c.font='bold '+(Math.round(d*size))+'px "Yu Gothic UI","Noto Sans CJK JP",monospace';c.textAlign='center';c.textBaseline='middle';
  let width=c.measureText(name).width+9*d,tx=clamp(mode==="ready"&&a.uid===1&&w/d<560?x+38*d:x,width/2+2,w-width/2-2),y0=ty+sy*(height*.56+5*d);
  let bx={l:tx-width/2,r:tx+width/2,t:y0-height/2,b:y0+height/2};
- if(near||important){
+ if((near||important)&&!(player&&loupe)){
   const crowded=visible.some(o=>o.a!==a&&o.x-o.a.bound-2<bx.r&&o.x+o.a.bound+3>bx.l&&
    o.y-o.a.bound-2<bx.b&&o.y+o.a.bound+3>bx.t);
   if(!crowded&&bx.t>1&&bx.b<h&&(!boxes.some(b=>b.l<bx.r&&b.r>bx.l&&b.t<bx.b&&b.b>bx.t)||player)){
@@ -1980,6 +1981,76 @@ function tag(g,a,x,y,boxes,important,visible){
   c.globalAlpha=.59;let r=a.bound+Math.ceil(4*d);
   rect(c,x-r-2,y,Math.ceil(2*d),1,col);rect(c,x+r,y,Math.ceil(2*d),1,col)
  }
+ c.restore()
+}
+// The inset samples only the battle canvas. Guides and the balloon itself
+// live on the transparent overlay and never enter the magnified image.
+let loupeSide=-1;
+function loupeLayout(g,d){
+ const a=g.p,n=a.cells.length;
+ if(!guides||mode!=='play'||g.watching||g.focus!==a||!n||n>12)return null;
+ const w=g.viewW,h=g.viewH,mx=w>>1,my=h>>1;
+ const room=Math.floor(Math.min(164*d,w*.28,h*.46));
+ const {l,t,r,b}=a.box;
+ // Keep the core centered unless a long arm needs the extra space.
+ const span=Math.max(9,Math.min(23,2*Math.floor((room-10)/20)+1),
+  r-l+2,b-t+2);
+ const zoom=Math.min(10,Math.floor(room/span));
+ if(zoom<2)return null;
+ const size=span*zoom,pad=Math.max(2,Math.round(3*d));
+ const font=Math.max(8,Math.min(Math.round(12*d),Math.floor(size/7)));
+ const head=font+2*pad+2,bw=size+2*pad,bh=size+pad+head;
+ const gap=Math.min(Math.round(78*d),Math.floor((mx-bw)*.64));
+ if(gap<Math.max(15*d,a.bound+9*d)||bh+2*pad>h)return null;
+ const left=mx-gap-bw,right=mx+gap;
+ // Leave the score and clock visible on compact screens.
+ const top=left<w*.27?Math.ceil(Math.min(h*.25,w*(w/d<740?.106:.066))):pad;
+ const y=Math.max(top,Math.round(my-bh-38*d));
+ if(y+bh+pad>h)return null;
+ // Switch sides only when the current target would be hidden.
+ if(g.e?.cells.length){
+  const e=onScreen(g,g.e),margin=g.e.bound+6*d;
+  const blocks=x=>e.x+margin>=x&&e.x-margin<=x+bw&&e.y+margin>=y&&e.y-margin<=y+bh;
+  if(blocks(loupeSide<0?left:right)&&!blocks(loupeSide<0?right:left))loupeSide*=-1
+ }
+ const offset=(min,max)=>clamp(-(span>>1),max+1.5-span,min-1.5);
+ return {x:loupeSide<0?left:right,y,side:loupeSide,bw,bh,pad,head,font,
+  sx:mx+offset(l,r),sy:my+offset(t,b),span,size,zoom,mx,my}
+}
+function drawLoupe(g,v){
+ const c=markers,{x,y,side,bw,bh,pad,head,font,sx,sy,span,size,zoom,mx,my}=v;
+ const u=x+pad,w=y+head;
+ const edge=x+(side<0?bw:0),base=clamp(my-28*density,w+size*.35,w+size*.84);
+ const dx=edge-mx,dy=base-my;
+ const stop=Math.max(12*density,g.p.bound+7*density)/Math.max(Math.abs(dx),Math.abs(dy));
+ const tip=[mx+dx*stop,my+dy*stop];
+ const half=Math.min(8*density,size*.11);
+ c.save();
+ c.imageSmoothingEnabled=false;
+ // Join the tail to the facing edge of the frame without a line across its base.
+ const start=edge+side*bw;
+ c.beginPath();c.moveTo(start,y);c.lineTo(edge,y);c.lineTo(edge,base-half);
+ c.lineTo(...tip);c.lineTo(edge,base+half);c.lineTo(edge,y+bh);c.lineTo(start,y+bh);c.closePath();
+ c.fillStyle='#061935ed';c.fill();
+ c.strokeStyle='#78f4ff';c.lineWidth=Math.max(1,density);c.lineJoin='round';c.stroke();
+ c.drawImage(screenDots,sx,sy,span,span,u,w,size,size);
+ if(zoom>=6)for(let i=1;i<span;i++){
+  rect(c,u+i*zoom,w,1,size,'#74ccff18');rect(c,u,w+i*zoom,size,1,'#74ccff18')
+ }
+ // Outline only exposed sides, including where an enemy touches the hull.
+ c.strokeStyle=ice;c.lineWidth=1;c.beginPath();
+ for(const cell of g.p.cells){
+  const px=u+(mx+cell.dx-sx)*zoom,py=w+(my+cell.dy-sy)*zoom;
+  for(const [dx,dy] of dirs){
+   if(g.p.cells.some(p=>p.dx===cell.dx+dx&&p.dy===cell.dy+dy))continue;
+   const ax=px+(dx>0?zoom-1:0)+.5,ay=py+(dy>0?zoom-1:0)+.5;
+   c.moveTo(ax,ay);c.lineTo(ax+Math.abs(dy)*(zoom-1),ay+Math.abs(dx)*(zoom-1))
+  }
+ }
+ c.stroke();
+ c.font='bold '+font+'px monospace';c.textBaseline='middle';c.textAlign='left';
+ c.fillStyle=ice;c.fillText('YOU '+direction(g.p),u+pad,y+head/2);
+ c.textAlign='right';c.fillStyle=cream;c.fillText('×'+zoom,u+size-pad,y+head/2);
  c.restore()
 }
 function renderOrbit(g){
@@ -2015,6 +2086,9 @@ function renderOrbit(g){
  }
  visible.sort((a,b)=>a.weight-b.weight);
  let idle=mode==='ready';
+ if(idle)loupeSide=-1;
+ const loupe=loupeLayout(g,d);
+ if(loupe)labels.push({l:loupe.x,r:loupe.x+loupe.bw,t:loupe.y,b:loupe.y+loupe.bh});
  if(guides&&mode!=='result'){
   let maxLabels=w/d<580?3:7;
   for(let {a,x,y,weight} of visible){
@@ -2023,7 +2097,7 @@ function renderOrbit(g){
    // Reserve labels for targets and larger bodies. Check hulls before
    // placing text, so passing stars cannot slice a nameplate in half.
    if(a.kind!=='spark'||a.cells.length>1||weight<=0){
-    tag(g,a,x,y,labels,labels.length<maxLabels&&weight>0,visible)
+    tag(g,a,x,y,labels,labels.length<maxLabels+Number(!!loupe)&&weight>0,visible,loupe)
    }
    if(g.time-a.hitAt<.28&&a.hitAt>=0){
     const t=(g.time-a.hitAt)/.28;
@@ -2047,6 +2121,7 @@ function renderOrbit(g){
    c.fillStyle=dot.tint;c.fillRect(x+dot.dx,y+dot.dy,1,1)
   }
  }
+ if(loupe)drawLoupe(g,loupe)
 }
 function plotRadar(el,g,large=false){
  const c=el.getContext('2d'),w=el.width,h=el.height;
